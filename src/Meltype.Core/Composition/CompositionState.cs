@@ -338,4 +338,7 @@ internal sealed class CompositionState
 
     /// <summary>直前の確定。</summary>
     public LastCommit Last = LastCommit.None;
+
+    /// <summary>F6〜F10 のあとに打った英字で確定しているところか (確定した英字は語の途中なので、英語の語として覚えない)。</summary>
+    public bool WordContinues;
 }
