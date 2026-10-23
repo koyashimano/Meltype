@@ -49,7 +49,7 @@ final class ModeServices: NSObject {
         }
     }
 
-    private static func currentInputSourceIsMeltype() -> Bool {
+    static func currentInputSourceIsMeltype() -> Bool {
         currentInputSourceID() == InputSourceRegistration.identifier + ".Japanese"
     }
 
