@@ -91,7 +91,7 @@ internal static class FormKeys
     }
 
     /// <summary>表示の形を mode にした入力 (変換中なら変換を抜けた入力)。</summary>
-    private static CompositionInput WithMode(CompositionScene.WithInput scene, DisplayMode mode)
+    internal static CompositionInput WithMode(CompositionScene.WithInput scene, DisplayMode mode)
     {
         var input = LeaveConversion(scene);
         return input with { Text = input.Text with { Mode = mode, Case = LetterCase.AsTyped } };
