@@ -156,7 +156,7 @@ internal static class ConvertingKeys
     /// 英語の文節は、打った英字 (Reading) を英数に、ローマ字として読んだかな (Kana) をかなにする。
     /// 打った英字や読みが分からない文節 (かな入力、1 音の途中で区切れた文節) では、文全体に効かせずに何もしない (null)。issue #678
     /// </summary>
-    private static Conversion? ApplyFunctionKeyToClause(Conversion conversion, int vk)
+    internal static Conversion? ApplyFunctionKeyToClause(Conversion conversion, int vk)
     {
         var clause = conversion.SelectedClause.Clause;
         var reading = clause.IsEnglish ? clause.Kana : clause.Reading;
