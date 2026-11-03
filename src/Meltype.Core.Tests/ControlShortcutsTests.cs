@@ -165,4 +165,15 @@ internal static class ControlShortcutsTests
         k.Type("kyou");
         Assert.Equal("きょう", k.Showing, "ショートカットの後も普通に変換ボックスが使える");
     }
+
+    [Test]
+    public static void MacControlSemicolonConvertsToHalfWidthAlphanumeric()
+    {
+        var k = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
+        k.Type("toukyou");
+        Assert.Equal("とうきょう", k.Showing);
+        k.ControlWithChar(FakeHost.JisKeys[';'].Vk);
+        Assert.Equal("toukyou", k.Showing, "Control+; で半角英数 (F10 と同じ)");
+        Assert.True(k.Host.Document == "", "確定しない");
+    }
 }

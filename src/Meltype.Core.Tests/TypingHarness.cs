@@ -441,6 +441,19 @@ internal static class TypingHarness
         /// <summary>入力欄をクリックした (キャレットが動いたかもしれない)。</summary>
         public void Click() => Send(new ImeEvent.CaretMoved(new ImeCaret { Moved = true, PassedKey = 0 }));
 
+        /// <summary>
+        /// Control を押したまま vk を押して離す。Mac のフロントと同じく、Control を押していても打つ文字を送る
+        /// (KeyMapping.text の charactersIgnoringModifiers)。Meltype キーボードは送らないので、<see cref="Key"/> では送らない。
+        /// </summary>
+        public void ControlWithChar(int vk)
+        {
+            Key(VirtualKeys.LControl);
+            _now += 30;
+            var ch = Host.CharFromKey(vk, false) is { } c ? c : 0;
+            Send(new ImeEvent.KeyPressed(new ImeKey { Vk = vk, Ch = ch, Ctrl = true }), vk: vk);
+            Key(VirtualKeys.LControl, up: true);
+        }
+
         /// <summary>変換ボックスに入力中か (本体がキーを受け取るか)。</summary>
         public bool Captured => _composing;
 
