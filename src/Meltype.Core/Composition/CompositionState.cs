@@ -201,6 +201,9 @@ internal sealed record Conversion(IReadOnlyList<Clause> Clauses, ConversionTrigg
 
     public ChosenClause SelectedClause => Chosen(Selected);
 
+    /// <summary>候補の一覧を出した (CandidatesOnSecondSpace のとき、変換を始めたときは出さない)。</summary>
+    public bool CandidatesShown { get; init; }
+
     public Conversion WithSelected(int selected) => this with { Edits = Edits with { Selected = selected } };
 
     /// <summary>clause の操作を edit にする。</summary>

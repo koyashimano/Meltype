@@ -206,9 +206,14 @@ internal static class ClauseCandidates
         return list;
     }
 
+    /// <summary>今の変換で、候補の一覧を見せるか。</summary>
+    internal static bool CandidatesVisible(Conversion conversion, CompositionEnv env) => conversion.CandidatesShown || !env.Services.CandidatesOnSecondSpace();
+
     /// <summary>候補の一覧の次 (前) のページの最初の候補を選ぶ。最後のページの次は最初のページに戻る。</summary>
     internal static Conversion NextCandidatePage(CompositionInput input, Conversion conversion, CompositionEnv env, int step)
     {
+        // 一覧を出す前は、Space・↓ と同じく一覧を出して次 (前) の候補にする (見ていないページに飛ばない)
+        if (!CandidatesVisible(conversion, env)) return NextCandidate(input, conversion, env, step);
         if (!conversion.SelectedClause.IsEnglish) conversion = ExpandSelected(conversion, env);
         var clause = conversion.SelectedClause;
         var candidates = clause.Candidates;
@@ -220,7 +225,7 @@ internal static class ClauseCandidates
 
     internal static Conversion NextCandidate(CompositionInput input, Conversion conversion, CompositionEnv env, int step)
     {
-        conversion = ExpandSelected(conversion, env);
+        conversion = ExpandSelected(conversion, env) with { CandidatesShown = true };
         var clause = conversion.SelectedClause;
         var candidates = clause.Candidates;
         return Choose(input, conversion, env, candidates[(clause.Index + step + candidates.Count) % candidates.Count]);

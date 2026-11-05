@@ -243,6 +243,8 @@ internal static class TypingHarness
         public string ControlKeyBindings { get => Settings.ControlKeyBindings; set => Settings.ControlKeyBindings = value; }
         public bool CalculatorCandidates { get => Settings.CalculatorCandidates; set => Settings.CalculatorCandidates = value; }
         public bool ContextualLearning { get => Settings.ContextualLearning; set => Settings.ContextualLearning = value; }
+        /// <summary>1 回目の Space では候補の一覧を出さない (Mac 版。設定ではなくフロントが決める)。</summary>
+        public bool CandidatesOnSecondSpace { get; set; }
         public string GitHubRepository { get => Settings.GitHubRepository; set => Settings.GitHubRepository = value; }
         public GitHubIssueTitles? GitHubTitles { get; set; }
         public bool ClipboardCandidates { get => Settings.ClipboardCandidates; set => Settings.ClipboardCandidates = value; }
@@ -328,6 +330,7 @@ internal static class TypingHarness
                 UtilityFormats = utilityFormats,
                 Lexicon = Lexicon,
                 GitHubTitles = () => GitHubTitles,
+                CandidatesOnSecondSpace = () => CandidatesOnSecondSpace,
                 Predictor = predictor,
                 Now = now ?? (() => DateTime.Now),
             };
@@ -434,6 +437,9 @@ internal static class TypingHarness
             if (vk is VirtualKeys.LControl or VirtualKeys.RControl) _ctrlHeld = down;
             if (vk is VirtualKeys.LShift or VirtualKeys.RShift) _shiftHeld = down;
         }
+
+        /// <summary>裏の変換エンジンの答えが届いた (フロントが refresh の出来事を送る)。</summary>
+        public void RefreshConversion() => Send(new ImeEvent.ConversionFinished());
 
         /// <summary>候補の一覧 (フロントに渡した一覧) の index 番目をクリックする。</summary>
         public void SelectCandidate(int index) => Send(new ImeEvent.CandidateClicked(index));

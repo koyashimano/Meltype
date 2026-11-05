@@ -40,7 +40,8 @@ internal static class ConvertingPresentation
 
     /// <summary>選んでいる文節は、最初から候補の一覧をすべて出す (Space を 1 回押しただけでは一部しか出ず、選び間違えやすかった)。</summary>
     internal static CompositionScene.Converting ExpandSelected(CompositionState state, CompositionScene.Converting scene, CompositionEnv env) =>
-        ClauseCandidates.ExpandSelected(scene.Conversion, env) is var expanded && !ReferenceEquals(expanded, scene.Conversion)
+        // CandidatesOnSecondSpace: 一覧を出すまでは候補を取りに行かない
+        ClauseCandidates.CandidatesVisible(scene.Conversion, env) && ClauseCandidates.ExpandSelected(scene.Conversion, env) is var expanded && !ReferenceEquals(expanded, scene.Conversion)
             ? CompositionLifecycle.Update(state, scene, expanded)
             : scene;
 
@@ -48,20 +49,22 @@ internal static class ConvertingPresentation
     {
         var (input, conversion) = (scene.Input, scene.Conversion);
         var selected = conversion.SelectedClause;
+        // CandidatesOnSecondSpace: 一覧を出すまでは、文節のみを見せる (macOS 標準の日本語入力と同じ)
+        var visible = ClauseCandidates.CandidatesVisible(conversion, env);
         // 出している文節に Zenzai の答えがあれば、説明の頭に「Zenzai」と出す (学習・選び直しで変わった文節は数えない。issue #1152)
         var zenzai = conversion.ChosenClauses.Any(c => c.ZenzaiText is { } z && c.Text == z);
         var contextHint = ViewParts.JoinHints(env.Settings.KeigoMode ? "リアルタイム敬語変換 ON" : null, zenzai ? "Zenzai" : null);
         var clauses = conversion.ChosenClauses.Select(c => ClauseText.Composed([c])).ToList();
         return new ComposedView(
             ComposedText.Concat(clauses),
-            [.. selected.Candidates.Select(c => ClauseText.Candidate(selected.Clause, c))],
-            selected.Index,
+            visible ? [.. selected.Candidates.Select(c => ClauseText.Candidate(selected.Clause, c))] : [],
+            visible ? selected.Index : -1,
             true,
             ViewParts.PrependContextHint(contextHint, "←→ 文節　Space/↓ 候補　1〜9 選択　Shift+←→ 区切り　Enter 確定　Esc 戻る"),
             clauses,
             conversion.Selected,
-            CandidateNotes(selected),
-            CandidateMeaning(env, selected),
+            visible ? CandidateNotes(selected) : null,
+            visible ? CandidateMeaning(env, selected) : null,
             ViewParts.Suggestion(CompositionSpelling.MisspellingSuggestion(input, env)),
             Typed: ViewParts.TypedKeys(input, conversion, env),
             Committed: ComposedText.Concat(clauses), ContextHint: contextHint, Colors: selected.Colors);
