@@ -52,7 +52,7 @@ internal static class LiveConversion
     {
         var key = LiveKey(input, env, kana, afterEnglish, before);
         if (env.LiveCache.TryGetValue(key, out var cached)) return cached;
-        var clauses = Converted(EngineClauses.PostProcessJapaneseClauses(EngineClauses.ConvertJapaneseSegment(input, env.WithoutWaiting(), kana, afterEnglish, before, zenzai: true), env, before));
+        var clauses = Converted(EngineClauses.PostProcessJapaneseClauses(EngineClauses.ConvertJapaneseSegment(input, env.WaitingForLive(), kana, afterEnglish, before, zenzai: true), env, before));
         if (env.LiveCache.Count > 256) env.LiveCache.Clear();
         env.LiveCache[key] = clauses;
         return clauses;
