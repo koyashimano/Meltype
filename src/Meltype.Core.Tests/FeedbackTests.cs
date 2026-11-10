@@ -727,6 +727,44 @@ internal static class LanguageLearningTests
     }
 
     [Test]
+    public static void Learning_KanaWithoutChoosingKeepsLearnedConversion()
+    {
+        // 選び直さずに確定したとき、ほかの候補を選んだときは忘れない
+        var history = new ConversionHistory(null);
+        history.Remember("きょう", "京");
+        var k = new TypingHarness.Keyboard(history: history);
+        k.Type("kyou \n");
+        Assert.Equal("京", history.Get("きょう"));
+    }
+
+    [Test]
+    public static void Learning_F6ThenCommitForgetsLearnedConversion()
+    {
+        // 変換せずに F6 でひらがなにして確定したら忘れる (ライブ変換が OFF なので、ひらがなは覚えない)
+        var history = new ConversionHistory(null);
+        history.Remember("きょう", "京");
+        var k = new TypingHarness.Keyboard(history: history);
+        k.Type("kyou");
+        k.Press(VirtualKeys.F6);
+        k.Type("\n");
+        Assert.Equal("きょう", k.Host.Output.Single());
+        Assert.Equal(null, history.Get("きょう"));
+    }
+
+    [Test]
+    public static void Learning_F6ThenCommitKeepsLearnedKana()
+    {
+        // ひらがなで覚えてあるなら、F6 で確定しても忘れない
+        var history = new ConversionHistory(null);
+        history.Remember("きょう", "きょう");
+        var k = new TypingHarness.Keyboard(history: history);
+        k.Type("kyou");
+        k.Press(VirtualKeys.F6);
+        k.Type("\n");
+        Assert.Equal("きょう", history.Get("きょう"));
+    }
+
+    [Test]
     public static void ShortLearnedWord_DoesNotSplitJapanese()
     {
         // 一度 go を英字で確定したら、日本語 (nihongo) が にほんgo になっていた。

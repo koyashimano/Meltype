@@ -104,6 +104,7 @@ internal static class CompositionCommit
         {
             env.Learning.LearnLanguage(CompositionText.Read(input.Text, env), CompositionText.Segments(CompositionText.Read(CompositionText.Automatic(input.Text), env), env), CompositionText.LearningContext(env), state.WordContinues);
             LearnKanaForm(input, env);
+            ForgetConversionAsKana(input, env, text.Text);
         }
         // 変換していない入力の読みは、英語の区間もかなに読んだもの (hello → へっぉ) なので、英語の区間があれば覚えない
         if (clauses is null ? !HasEnglishSegment(input.Text, env) : clauses.All(CompositionLearning.Learnable))
@@ -221,6 +222,17 @@ internal static class CompositionCommit
     private static void LearnClauses(CompositionState state, CompositionInput input, IReadOnlyList<ChosenClause> clauses, CompositionEnv env)
     {
         if (CompositionLifecycle.Learning(state, input, env)) env.Learning.Learn([.. clauses.SelectMany(Clause.SplitRewritten)], CompositionText.LearningContext(env));
+    }
+
+    /// <summary>
+    /// 変換せずに F6 (Control + J) でひらがなにして確定したら、その読みで覚えた変換を忘れる。
+    /// 見えていた 1 つの文節に漢字があれば、<see cref="LearnKanaForm"/> がひらがなで覚える (この → この) ので、それを残す。
+    /// 忘れるのは、覚えた変換がカタカナのとき (いって → イッテ)・ライブ変換が OFF のときなど。
+    /// </summary>
+    private static void ForgetConversionAsKana(CompositionInput input, CompositionEnv env, string text)
+    {
+        if (input.Text.Mode != DisplayMode.Hiragana) return;
+        if (env.Services.History is { } history && history.Get(text) != text) history.Forget(text);
     }
 
     /// <summary>予測変換の候補を確定する。日本語なら覚え直して、次からより前に出す。</summary>
