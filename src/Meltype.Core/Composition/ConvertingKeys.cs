@@ -30,6 +30,13 @@ internal static class ConvertingKeys
                 // Shift+Space: 前の候補へ (Microsoft IME と同じ。Mac でも Shift を押したまま Space で戻れるように: issue #140)
                 Set(ClauseCandidates.NextCandidate(scene.Input, conversion, env, -1));
                 return true;
+            case VirtualKeys.Down when shift:
+                // Shift+↓ / Shift+↑: 候補の一覧のページ送り (macOS 標準の日本語入力と同じ)
+                Set(ClauseCandidates.NextCandidatePage(scene.Input, conversion, env, +1));
+                return true;
+            case VirtualKeys.Up when shift:
+                Set(ClauseCandidates.NextCandidatePage(scene.Input, conversion, env, -1));
+                return true;
             case VirtualKeys.Convert:
             case VirtualKeys.Space:
             case VirtualKeys.Down:
