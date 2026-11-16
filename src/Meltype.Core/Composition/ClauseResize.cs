@@ -17,7 +17,7 @@ internal static class ClauseResize
     /// </summary>
     internal static Conversion Resize(CompositionInput input, Conversion conversion, CompositionEnv env, int delta)
     {
-        conversion = ConversionStart.SplitWholeSentence(conversion);
+        conversion = FixClauseLength(ConversionStart.SplitWholeSentence(conversion));
         var clauses = conversion.Clauses.ToList();
         var selected = conversion.Selected;
         var current = clauses[selected];
@@ -61,6 +61,49 @@ internal static class ClauseResize
     }
 
     /// <summary>
+    /// 選んでいる文節の読みを、読み全体の先頭から length 文字にする。縮めるなら、縮める前と同じ候補の一覧を持つ新しい文節と、残りの読みの文節にする。
+    /// 読み全体なら、残りの文節を消して縮める前の文節に戻す。前の文節は書き換えない (縮める前に戻れるのは、そのまま残しているため)。
+    /// </summary>
+    internal static Conversion WithClauseLength(CompositionInput input, Conversion conversion, CompositionEnv env, int length)
+    {
+        var selected = conversion.Selected;
+        var current = conversion.Clauses[selected];
+        if (length == current.Reading.Length) return conversion;
+        var clauses = conversion.Clauses.ToList();
+        if (current.ShrunkFrom is { } shrunk) clauses.Remove(shrunk.Remainder);
+        var whole = current.ShrunkFrom?.Whole ?? current;
+        clauses[selected] = whole;
+        if (length == whole.Reading.Length) return conversion with { Clauses = clauses };
+
+        // 候補を選んでいる途中なので、残りの読みは Zenzai を待たずに変換する
+        clauses.Insert(selected + 1, Reconvert(input, clauses, conversion, env, selected + 1, whole.Reading[length..], quick: true));
+        // ほかの文節は前の変換と同じものなので、新しい 2 つの文節のみ打った英字を入れる。残りの読みの文節には、区切りを動かしたときと同じ候補を追加する
+        var part = whole with { Reading = whole.Reading[..length] };
+        clauses[selected] = part;
+        var raws = Raws(input, clauses, env);
+        var rest = ClauseCandidates.WithTypedCandidates(input, env, clauses[selected + 1] with { Raw = raws?[selected + 1] });
+        part = part with { Raw = raws?[selected], Leading = 0, ShrunkFrom = new ShrunkFrom(whole, rest) };
+        (clauses[selected], clauses[selected + 1]) = (part, rest);
+        // 縮める前の一覧を引き継ぐ (ないと、縮めた読みの候補の一覧を頼んでしまい、読み全体の候補に戻れない)。whole の一覧も、戻るときのために残す
+        return conversion with { Clauses = clauses, Expansions = conversion.Expansions.TryGetValue(whole, out var expansion) ? conversion.Expansions.SetItem(part, expansion) : conversion.Expansions };
+    }
+
+    /// <summary>
+    /// 縮めた文節から別の文節に移る (区切りを動かす・F6〜F10 などで選ぶ) とき: 縮めた長さで決める。候補は今の長さのもののみを残し、
+    /// 次にこの文節を選んだときに、今の読みで候補を取り直す。縮めていなければ何もしない。
+    /// </summary>
+    internal static Conversion FixClauseLength(Conversion conversion)
+    {
+        var chosen = conversion.SelectedClause;
+        if (chosen.Clause.ShrunkFrom is null) return conversion;
+        var clause = new Clause.Japanese(chosen.Reading, [.. chosen.Candidates.Where(c => chosen.LengthOf(c) == chosen.Reading.Length)]) { EngineAnswer = chosen.Engine, Raw = chosen.Raw, NotLearned = chosen.NotLearned };
+        var clauses = conversion.Clauses.ToList();
+        clauses[conversion.Selected] = clause;
+        // Added は縮める前の読みのものなので、引き継がない
+        return (conversion with { Clauses = clauses }).WithEdit(clause, chosen.Edit with { Added = [] });
+    }
+
+    /// <summary>
     /// 文節の区切りを動かすと Reconvert が Raw を消すので、文節ごとの打った英字を取り直す (F9 / F10 が選んだ文節だけに効くのに要る)。
     /// 英語の文節は Kana (打った英字をローマ字として読んだかな) の長さ分、日本語の文節は Reading の長さ分を、文全体のかなの上で数える。
     /// 英語の文節に Kana が無い (保護区間など) ときは位置が決まらないので、取り直さない。
@@ -69,8 +112,7 @@ internal static class ClauseResize
     private static Conversion RestoreRaw(CompositionInput input, Conversion conversion, CompositionEnv env, HashSet<Clause> reconverted)
     {
         var clauses = conversion.Clauses;
-        var raws = clauses.Any(c => c.IsEnglish && c.Kana is null) ? null
-            : CompositionText.RawForKanas(CompositionText.Read(input.Text, env), env, [.. clauses.Select(c => c.IsEnglish ? c.Kana! : c.Reading)]);
+        var raws = Raws(input, clauses, env);
         for (var i = 0; i < clauses.Count; i++)
         {
             var clause = raws is not null && !clauses[i].IsEnglish ? clauses[i] with { Raw = raws[i] } : clauses[i];
@@ -81,6 +123,10 @@ internal static class ClauseResize
         return conversion;
     }
 
+    private static IReadOnlyList<string?>? Raws(CompositionInput input, IReadOnlyList<Clause> clauses, CompositionEnv env) =>
+        clauses.Any(c => c.IsEnglish && c.Kana is null) ? null
+        : CompositionText.RawForKanas(CompositionText.Read(input.Text, env), env, [.. clauses.Select(c => c.IsEnglish ? c.Kana! : c.Reading)]);
+
     private static bool IsMarks(Clause clause) => !clause.IsEnglish && clause.Reading.All(ComposedText.IsMark);
 
     private static bool CanReadAsJapanese(Clause clause) => clause is { IsEnglish: true, Kana: { } kana } && kana.Any(KanaChars.IsKana);
@@ -90,10 +136,11 @@ internal static class ClauseResize
     /// 文脈は、変換ボックスの中でその文節より前に見えている文字まで。
     /// 候補の一覧は文節を選んだときに新しい読みで取り直し、打った英字は RestoreRaw が取り直す。
     /// </summary>
-    private static Clause Reconvert(CompositionInput input, List<Clause> clauses, Conversion conversion, CompositionEnv env, int index, string reading)
+    /// <param name="quick">Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。</param>
+    private static Clause Reconvert(CompositionInput input, List<Clause> clauses, Conversion conversion, CompositionEnv env, int index, string reading, bool quick = false)
     {
         var before = string.Concat(clauses.Take(index).Select(c => conversion.Chosen(c).Text));
-        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, EngineClauses.SegmentBefore(env, before), zenzai: true);
+        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, quick ? null : EngineClauses.SegmentBefore(env, before), zenzai: !quick);
         Clause clause = new Clause.Japanese(reading, ClauseCandidates.CandidateList(env, reading, inContext: null, standalone: converted))
         {
             EngineAnswer = converted,

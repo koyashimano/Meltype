@@ -144,10 +144,19 @@ internal abstract record Clause(string Reading, IReadOnlyList<string> Built)
     /// <summary>候補のうち英訳 (複雑な → complex) のもの。</summary>
     public ImmutableHashSet<string> Translations { get; init; } = [];
 
+    /// <summary>短い読みの候補を選んで縮めた文節なら、縮める前。縮めていなければ (縮めた長さで決めたあとも) null。</summary>
+    public ShrunkFrom? ShrunkFrom { get; init; }
+
     public virtual bool Equals(Clause? other) => ReferenceEquals(this, other);
 
     public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 }
+
+/// <summary>
+/// 短い読みの候補を選んで縮めた文節の、縮める前の文節 Whole と、残りの読みで作った次の文節 Remainder。
+/// 読み全体の候補に戻ったら、Remainder を消して Whole に戻す。
+/// </summary>
+internal sealed record ShrunkFrom(Clause Whole, Clause Remainder);
 
 /// <summary>
 /// 直前に確定した語。英語とも日本語とも読める語 (i, sushi) を文脈が分からないまま確定したとき、

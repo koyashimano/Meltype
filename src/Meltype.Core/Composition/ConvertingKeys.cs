@@ -60,11 +60,12 @@ internal static class ConvertingKeys
                 return true;
             case VirtualKeys.Right:
                 conversion = ConversionStart.SplitWholeSentence(conversion);
-                Set(conversion.WithSelected(Math.Min(conversion.Selected + 1, conversion.Clauses.Count - 1)));
+                // 縮めた文節から移るときは、その長さで決める (移らないときは決めない)
+                Set(conversion.Selected + 1 < conversion.Clauses.Count ? ClauseResize.FixClauseLength(conversion).WithSelected(conversion.Selected + 1) : conversion);
                 return true;
             case VirtualKeys.Left:
                 conversion = ConversionStart.SplitWholeSentence(conversion);
-                Set(conversion.WithSelected(Math.Max(conversion.Selected - 1, 0)));
+                Set(conversion.Selected > 0 ? ClauseResize.FixClauseLength(conversion).WithSelected(conversion.Selected - 1) : conversion);
                 return true;
             case VirtualKeys.Return when shift && env.Settings.PartialCommit:
                 CompositionCommit.ThroughSelectedClause(state, scene, env);
@@ -125,7 +126,8 @@ internal static class ConvertingKeys
             CompositionLifecycle.Update(state, scene, conversion);
             return false;
         }
-        conversion = ClauseCandidates.Choose(scene.Input, conversion, env, candidates[index]);
+        // 短い読みの候補なら文節を縮め、残りの読みの文節に進む
+        conversion = ClauseResize.FixClauseLength(ClauseCandidates.Choose(scene.Input, conversion, env, candidates[index]));
         if (conversion.Selected + 1 < conversion.Clauses.Count) CompositionLifecycle.Update(state, scene, conversion.WithSelected(conversion.Selected + 1));
         else CompositionCommit.Commit(state, CompositionLifecycle.Update(state, scene, conversion), env);
         return true;
@@ -150,12 +152,14 @@ internal static class ConvertingKeys
 
     /// <summary>
     /// 選んでいる文節で、キーで決めた形 text (文節だけの F6〜F10・Esc のかな) を選ぶ。一覧に無い形は、一覧の最後に並べる (<see cref="ClauseEdit.Added"/>)。
-    /// 候補から選んだのと同じく、確定したら学習する。
+    /// 候補から選んだのと同じく、確定したら学習する。縮めた文節は、その長さで決めてから選ぶ。
     /// </summary>
     private static Conversion ChooseForm(Conversion conversion, string text)
     {
+        conversion = ClauseResize.FixClauseLength(conversion);
         var clause = conversion.SelectedClause;
-        var added = clause.Candidates.Contains(text) || clause.Edit.Added.Contains(text) ? clause.Edit.Added : clause.Edit.Added.Add(text);
+        // 短い読みの候補と同じ文字でも、読み全体の候補として Added に入れる (入れないと短い候補を選んだことになる)
+        var added = clause.Candidates.Contains(text) && clause.LengthOf(text) == clause.Reading.Length ? clause.Edit.Added : clause.Edit.Added.Add(text);
         return conversion.WithEdit(clause.Clause, clause.Edit with { Choice = text, Changed = true, Added = added });
     }
 

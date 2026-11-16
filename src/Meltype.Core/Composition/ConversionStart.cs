@@ -170,9 +170,10 @@ internal static class ConversionStart
     /// <summary>
     /// 文全体の文節の候補 candidates の後ろに、文節が 1 つの案のその文節の候補を足した並び。
     /// expansions は変換の変換エンジンの一覧 (案の中の文節の一覧を開いていれば、その一覧の候補を足す)。
+    /// 短い読みの候補は追加しない (選んでも縮められず、残りの読みが消える)。
     /// </summary>
-    internal static List<string> WithSingleClauseCandidates(Clause.Whole whole, IReadOnlyList<string> candidates, ImmutableDictionary<Clause, IReadOnlyList<string>>? expansions) =>
-        ClauseCandidates.Distinct([.. candidates, .. whole.Alternatives.Values.Where(c => c is [_]).SelectMany(c => new ChosenClause(c[0], ClauseEdit.None, expansions).Listed)]);
+    internal static List<string> WithSingleClauseCandidates(Clause.Whole whole, IReadOnlyList<string> candidates, ImmutableDictionary<Clause, ClauseExpansion>? expansions) =>
+        ClauseCandidates.Distinct([.. candidates, .. whole.Alternatives.Values.Where(c => c is [_]).SelectMany(c => new ChosenClause(c[0], ClauseEdit.None, expansions).FullLength)]);
 
     /// <summary>
     /// 文全体の文節 (<see cref="Clause.Whole"/>) を、選んでいる案の文節に分ける。文節ごとに候補を選び直す・区切りを動かす・確定する前に呼ぶ。
@@ -197,7 +198,7 @@ internal static class ConversionStart
     /// </summary>
     private static IReadOnlyList<Clause>? SelectedAlternative(Clause.Whole clause, ChosenClause whole) =>
         clause.Alternatives.TryGetValue(whole.Text, out var clauses) ? clauses
-        : clause.Alternatives.Values.FirstOrDefault(c => c is [var only] && new ChosenClause(only, ClauseEdit.None, whole.Expansions).Listed.Contains(whole.Text));
+        : clause.Alternatives.Values.FirstOrDefault(c => c is [var only] && new ChosenClause(only, ClauseEdit.None, whole.Expansions).FullLength.Contains(whole.Text));
 
     /// <summary>文節の読み (英語の文節は打った英字)。文全体の文節は、選んでいる案の読み。</summary>
     internal static string Reading(ChosenClause clause) =>

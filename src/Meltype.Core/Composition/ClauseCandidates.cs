@@ -234,12 +234,16 @@ internal static class ClauseCandidates
     /// <summary>
     /// 選んでいる文節で text を選び直す (確定したら学習する)。打った対になる記号の文節なら、選び直していない対の相手を同じ形にする
     /// (" を半角にしたら閉じの ” も "、″ のような組の決まらない形なら相手は初めの形: <see cref="NotationRules.Show"/>)。
+    /// 文節は text の読みの長さに合わせる (<see cref="ClauseResize.WithClauseLength"/>)。
     /// </summary>
     internal static Conversion Choose(CompositionInput input, Conversion conversion, CompositionEnv env, string text)
     {
-        var clause = conversion.SelectedClause;
-        conversion = conversion.WithEdit(clause.Clause, clause.Edit with { Choice = text, Changed = true });
-        if (!EngineClauses.IsPairedSymbol(clause.Clause)) return conversion;
+        var chosen = conversion.SelectedClause;
+        conversion = ClauseResize.WithClauseLength(input, conversion, env, chosen.LengthOf(text));
+        var clause = conversion.SelectedClause.Clause;
+        // Added も、縮めた文節と縮める前の文節の間で引き継ぐ (候補の一覧を同じにする)
+        conversion = conversion.WithEdit(clause, chosen.Edit with { Choice = text, Changed = true });
+        if (!EngineClauses.IsPairedSymbol(clause)) return conversion;
         var edits = conversion.Edits;
         var clauses = conversion.Clauses;
         var decided = EngineClauses.WithSymbolWidths(input, env, clauses, c => edits.Of(c).Choice);
@@ -289,7 +293,34 @@ internal static class ClauseCandidates
                 conversion = Expand(env, conversion, new ChosenClause(only, ClauseEdit.None, conversion.Expansions));
             chosen = chosen with { Expansions = conversion.Expansions };
         }
-        return conversion with { Expansions = conversion.Expansions.SetItem(chosen.Clause, [.. Expanded(env, chosen, engineCandidates)]) };
+        List<string> candidates = [.. Expanded(env, chosen, engineCandidates)];
+        // 入力中の候補 (BuildTypingConversion が engineCandidates を渡す) は打つたびに作り、変換エンジンに頼まないので、短い候補を追加しない
+        var lengths = engineCandidates is null ? AddShorter(env, chosen.Clause, candidates) : ImmutableDictionary<string, int>.Empty;
+        return conversion with { Expansions = conversion.Expansions.SetItem(chosen.Clause, new ClauseExpansion(candidates, lengths)) };
+    }
+
+    /// <summary>
+    /// 読みの先頭の一部のみを変換した候補を、読みの長いものから candidates の最後に追加し (下に行くほど文節が短くなる)、その読みの文字数を返す。
+    /// 文全体の文節 (<see cref="Clause.Whole"/>) には追加しない (案の文節に分けてから縮める)。
+    /// </summary>
+    private static ImmutableDictionary<string, int> AddShorter(CompositionEnv env, Clause clause, List<string> candidates)
+    {
+        var lengths = ImmutableDictionary<string, int>.Empty;
+        if (clause is not Clause.Japanese { Reading: { Length: >= 2 } reading } || env.Services.ShorterCandidates is not { } shorter) return lengths;
+        // DistinctShown と同じく、入力欄に見える文字が同じ候補は追加しない
+        string Shown(string part, string text) => NotationRules.Write(ComposedText.Converted(part, text), env.Settings.Punctuation);
+        var shown = candidates.Select(c => Shown(reading, c)).ToHashSet(StringComparer.Ordinal);
+        foreach (var (text, length) in shorter(reading, env.Deadline))
+        {
+            if (length <= 0 || length >= reading.Length) continue;
+            var part = reading[..length];
+            var normalized = NormalizeHalfWidth(text, part);
+            // 見える文字は読みによって変わるので、同じ文字の候補も除く (Lengths のキーは候補の文字なので、読み全体の候補と同じ文字だと混ざる)
+            if (normalized.Length == 0 || candidates.Contains(normalized) || !shown.Add(Shown(part, normalized))) continue;
+            candidates.Add(normalized);
+            lengths = lengths.Add(normalized, length);
+        }
+        return lengths;
     }
 
     /// <summary><see cref="Expand"/> の並び。足す一覧が無ければ今の並び (キーで選んだ一覧に無い形を含む) のまま。</summary>

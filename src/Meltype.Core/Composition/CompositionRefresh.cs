@@ -47,7 +47,8 @@ internal static class CompositionRefresh
         var freshClauses = incoming?.ChosenClauses ?? [];
         var sameClauses = freshClauses.Count == old.Count && freshClauses.Zip(old).All(p => p.First.Reading == p.Second.Reading);
         var nothingNew = sameClauses && freshClauses.Zip(old).All(p => p.First.Text == p.Second.Text && p.First.Candidates.All(p.Second.Candidates.Contains));
-        if (nothingNew || !sameClauses && (open.Selected != initialClause || old.Any(c => c.Changed))) return open;
+        // 短い候補を選んで縮めている間は、読み全体の候補に戻れるように、今の一覧のままにする (届いた答えの区切りが、縮めた区切りと同じになることがある)
+        if (nothingNew || old.Any(c => c.Clause.ShrunkFrom is not null) || !sameClauses && (open.Selected != initialClause || old.Any(c => c.Changed))) return open;
         if (incoming is null || !sameClauses) return incoming;
         var merged = incoming;
         foreach (var (fresh, previous) in freshClauses.Zip(old))
@@ -55,9 +56,10 @@ internal static class CompositionRefresh
             if (!previous.Changed) continue;
             // 選び直した文節が、新しい答えでは別の種類 (書き換えた文節と、書き換えなかった文節) になったら、新しい答えを当てない
             if (fresh.Clause.GetType() != previous.Clause.GetType()) return open;
+            // 短い読みの候補 (ShorterCandidates) は引き継がない。開くときの Expand が、読みの長さ付きで付け直す (引き継ぐと長さが付かず、選んでも文節が縮まずに残りの読みが消える)
             var clause = fresh.Clause with
             {
-                Built = ClauseCandidates.Distinct([.. fresh.Candidates, .. previous.Candidates]),
+                Built = ClauseCandidates.Distinct([.. fresh.Candidates, .. previous.Candidates.Where(c => previous.LengthOf(c) == previous.Reading.Length)]),
                 Translations = fresh.Translations.Union(previous.Translations),
                 UtilityRankingKeys = fresh.UtilityRankingKeys.AddRange(previous.UtilityRankingKeys.Where(p => !fresh.UtilityRankingKeys.Any(f => f.Text == p.Text))),
                 NotLearned = fresh.NotLearned.Union(previous.NotLearned),

@@ -302,7 +302,8 @@ internal static class TypingHarness
             Func<string, IReadOnlyList<string>>? moreCandidates = null, UserDictionary? userDictionary = null, LanguageMemory? languages = null,
             TranslationDictionary? translations = null, ChoiceCounts? translationHistory = null, ChoiceCounts? utilityFormats = null, Predictor? predictor = null,
             Func<DateTime>? now = null, Meltype.Config.TypedKeysStyle typedKeys = Meltype.Config.TypedKeysStyle.Off, bool tabConversion = false, bool englishNamePredictions = false,
-            CompositionDetector? detector = null, bool directAutoDetect = false)
+            CompositionDetector? detector = null, bool directAutoDetect = false,
+            Func<string, IReadOnlyList<(string Text, int Length)>>? shorterCandidates = null)
         {
             detector ??= Detector;
             Settings = new Meltype.Config.Settings
@@ -322,6 +323,7 @@ internal static class TypingHarness
                 ContextRules = Rules,
                 History = history ?? new ConversionHistory(null),
                 MoreCandidates = moreCandidates is null ? null : (reading, _) => moreCandidates(reading),
+                ShorterCandidates = shorterCandidates is null ? null : (reading, _) => shorterCandidates(reading),
                 UserDictionary = userDictionary,
                 Misspellings = Misspellings,
                 Languages = languages,
