@@ -12,8 +12,8 @@ internal static class CompositionCommit
 {
 
     /// <summary>
-    /// 選んでいる文節までを確定し、残りの文節は読み (英語の文節は打った英字) を
-    /// 未確定の入力として残す (残りは選び直した候補を忘れ、変換前に戻る)。issue #493
+    /// 選んでいる文節までを確定し、残りの文節は読み (英語の文節は打った英字。案の文節があれば、残りすべてを打った英字) を
+    /// 未確定の入力として残す (残りは選び直した候補を忘れ、変換前に戻る)。確定する案の文節は、選んでいる案の文節に分ける。issue #493
     /// </summary>
     internal static void ThroughSelectedClause(CompositionState state, CompositionScene.Converting scene, CompositionEnv env)
     {
@@ -24,14 +24,24 @@ internal static class CompositionCommit
             Commit(state, scene, env);
             return;
         }
-        var done = all.Take(conversion.Selected + 1).ToList();
+        // 確定する案の文節は、Enter で確定したときと同じく、選んでいる案の文節に分ける (案の文を変換として覚えない)
+        var committed = ConversionStart.SplitAlternatives(conversion with { Clauses = [.. conversion.Clauses.Take(conversion.Selected + 1)] });
+        var done = committed.ChosenClauses;
         var rest = all.Skip(conversion.Selected + 1).ToList();
         LearnClauses(state, scene.Input, done, env);
         // 確定のログ (CommitText が今の場面から書く) に、確定する文節だけを出す
-        CompositionLifecycle.Update(state, scene, conversion with { Clauses = [.. conversion.Clauses.Take(conversion.Selected + 1)] });
+        CompositionLifecycle.Update(state, scene, committed);
         CommitText(state, env, ClauseText.Composed(done), done.All(c => c.IsEnglish), "", chosen: true);
         var input = CompositionLifecycle.Begin(state, env, scene.Input.Private, scene.Input.Reconversion);
         var text = input.Text;
+        // 残す文節に案の文節があれば、英日の区切りが決まっていないので、残りをすべて打った英字で打ち直して判定し直す。
+        // 読みのかなで残すと英語の部分 (bot) も かな になる。案の文節のみを打ち直すと、打ちかけの子音 (pen の n) の後ろに続けた読みが、子音の前に入る
+        if (rest.Any(c => c.Clause is Clause.Whole) && rest.All(c => c.IsEnglish || c.Raw is not null))
+        {
+            text = string.Concat(rest.Select(c => c.IsEnglish ? c.Raw ?? c.Reading : c.Raw)).Aggregate(text, CompositionText.Append);
+            CompositionLifecycle.UpdateInput(state, input, input with { Text = text });
+            return;
+        }
         foreach (var clause in rest)
         {
             if (clause.IsEnglish)
@@ -60,15 +70,15 @@ internal static class CompositionCommit
             return;
         }
         var conversion = (scene as CompositionScene.Converting)?.Conversion;
-        // 文全体の文節で区切りの案を選び直したら、選んだ案の文節で確定する (選び直したことは chosen に残す)。
+        // 案の文節で区切りの案を選び直したら、選んだ案の文節で確定する (選び直したことは chosen に残す)。
         // 案の文 (botと・ボット) を選んだときは、英語 / 日本語を学習しない (LanguageMemory に覚えさせない)。日英判定の精度がまだ低く、
         // 間違えて選んだ案やその場限りの案まで覚えると、次からの判定を崩すため。判定の精度が上がったら、学習するかを見直す。
         // 文節が 1 つの案の、その文節の候補 (Shift+Space で変換した make の まけ) を選んだときは、その文節で選んだときと同じく学習する。
-        // 案が 1 つだけで文全体の文節にならなかったときと、同じ候補を選んで学習が変わらないようにするため
-        var chosenWhole = conversion?.ChosenClauses is [{ Clause: Clause.Whole, Changed: true }];
+        // 案が 1 つのみで案の文節にならなかったときと、同じ候補を選んで学習が変わらないようにするため
+        var chosenAlternative = conversion?.ChosenClauses.Any(c => c is { Clause: Clause.Whole, Changed: true }) == true;
         if (scene is CompositionScene.Converting converting)
         {
-            conversion = ConversionStart.SplitWholeSentence(converting.Conversion);
+            conversion = ConversionStart.SplitAlternatives(converting.Conversion);
             scene = CompositionLifecycle.Update(state, converting, conversion);
         }
         var clauses = conversion?.ChosenClauses;
@@ -85,7 +95,7 @@ internal static class CompositionCommit
         }
         var english = clauses is not null ? clauses.All(c => c.IsEnglish) : CompositionText.IsAlphanumericAt(CompositionText.Read(input.Text, env), env, final: true);
         // F6〜F10 で、はっきり英字 / かなを選んで確定した語も、後から確定し直さない。
-        var chosen = clauses is not null ? chosenWhole || clauses.Any(c => c.Changed) : input.Text.Mode != DisplayMode.Auto;
+        var chosen = clauses is not null ? chosenAlternative || clauses.Any(c => c.Changed) : input.Text.Mode != DisplayMode.Auto;
         if (input.Reconversion is not null)
         {
             // 入れた文字は、アプリが選択していた文字と置き換える。

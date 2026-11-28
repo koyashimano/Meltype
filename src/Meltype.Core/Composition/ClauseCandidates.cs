@@ -286,7 +286,7 @@ internal static class ClauseCandidates
     {
         // 1 つのまとまりの文節 (ユーティリティ変換の Replace・書き換えた文節) は候補を足さないので、変換エンジンの一覧も頼まない (候補の一覧は Built のまま)
         if (chosen.Clause.IsUnit) return conversion;
-        // 文全体の文節は、文節が 1 つの案のその文節の一覧を先に開いて、その候補を足す
+        // 案の文節は、文節が 1 つの案のその文節の一覧を先に開いて、その候補を足す
         if (chosen.Clause is Clause.Whole { Alternatives: var alternatives })
         {
             foreach (var only in alternatives.Values.Where(c => c.Count == 1).Select(c => c[0]).Where(c => !conversion.Expansions.ContainsKey(c)))
@@ -301,7 +301,7 @@ internal static class ClauseCandidates
 
     /// <summary>
     /// 読みの先頭の一部のみを変換した候補を、読みの長いものから candidates の最後に追加し (下に行くほど文節が短くなる)、その読みの文字数を返す。
-    /// 文全体の文節 (<see cref="Clause.Whole"/>) には追加しない (案の文節に分けてから縮める)。
+    /// 案の文節 (<see cref="Clause.Whole"/>) には追加しない (選んでいる案の文節に分けてから縮める)。
     /// </summary>
     private static ImmutableDictionary<string, int> AddShorter(CompositionEnv env, Clause clause, List<string> candidates)
     {
@@ -328,7 +328,7 @@ internal static class ClauseCandidates
     {
         var clause = chosen.Clause;
         var candidates = chosen.Candidates;
-        // 文全体の文節は、文節が 1 つの案のその文節の一覧を足す
+        // 案の文節は、文節が 1 つの案のその文節の一覧を足す
         if (clause is Clause.Whole whole) return ConversionStart.WithSingleClauseCandidates(whole, candidates, chosen.Expansions);
         var more = env.Services.MoreCandidates;
         if (engineCandidates is null && more is null) return candidates;

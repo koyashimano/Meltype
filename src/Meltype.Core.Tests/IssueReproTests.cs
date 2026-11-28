@@ -1319,6 +1319,93 @@ internal static class IssueReproTests
         Assert.Equal("ぼっと", j.Host.Output.Single());
     }
     [Test]
+    public static void Issue1737_OnlyTheDifferingPartBecomesOneClause()
+    {
+        // 区切りの案が文の一部のみで違うときは、その部分のみを 1 つの文節にし、ほかの部分は文節に分ける
+        // (前回…やってるんでしたっけ が、るん → run の案のために文全体で 1 つの文節になっていた)
+        var k = new Keyboard(converter: BottoConverter());
+        k.Type("kyouhabotto ");
+        Assert.Equal("今日は|botと", string.Join("|", k.Host.View!.Clauses!));
+        Assert.Equal(0, k.Host.View.SelectedClause);
+        // ほかの文節から → で移っても分けず、案を選び直せる
+        k.Press(VirtualKeys.Right);
+        Assert.Equal("今日は|botと", string.Join("|", k.Host.View!.Clauses!));
+        Assert.True(k.Host.View.Candidates.Contains("ぼっと"), string.Join(" ", k.Host.View.Candidates));
+        while (k.Host.View!.Clauses![1] != "ぼっと") k.Type(" ");
+        k.Type("\n");
+        Assert.Equal("今日はぼっと", k.Host.Output.Single());
+
+        // 案の文節から ← で移ると、選んでいる案の文節に分ける
+        var j = new Keyboard(converter: BottoConverter());
+        j.Type("kyouhabotto ");
+        j.Press(VirtualKeys.Right);
+        j.Press(VirtualKeys.Left);
+        Assert.Equal("今日は|bot|と", string.Join("|", j.Host.View!.Clauses!));
+        Assert.Equal(0, j.Host.View.SelectedClause);
+
+        // 後ろの文節 (書く) も分ける。後ろの文節を選んだまま案の文節を分けても、選んでいる文節は変わらない
+        var w = new Keyboard(converter: BottoConverter()) { ConversionStartsAtLastClause = true };
+        w.Type("bottowokaku ");
+        Assert.Equal("botとを|書く", string.Join("|", w.Host.View!.Clauses!));
+        Assert.Equal(1, w.Host.View.SelectedClause);
+        w.Key(VirtualKeys.LShift);
+        w.Press(VirtualKeys.Right);
+        w.Key(VirtualKeys.LShift, up: true);
+        Assert.Equal("bot|とを|書く", string.Join("|", w.Host.View!.Clauses!));
+        Assert.Equal(2, w.Host.View.SelectedClause);
+    }
+
+    // kyouhabotto・bottowokaku・kyouhapendekaku の、区切りの案の日本語の区間を文節に分ける変換エンジン
+    private static SplitConverter BottoConverter() => new(new()
+    {
+        ["きょうはぼっと"] = [new("きょうは", "今日は"), new("ぼっと", "ぼっと")],
+        ["ぼっとをかく"] = [new("ぼっとを", "ぼっとを"), new("かく", "書く")],
+        ["とをかく"] = [new("とを", "とを"), new("かく", "書く")],
+        ["きょうはぺんでかく"] = [new("きょうは", "今日は"), new("ぺん", "ペン"), new("でかく", "でかく")],
+    });
+
+    [Test]
+    public static void Issue1737_ShiftEnterSplitsTheAlternativesClause()
+    {
+        // Shift + Enter で途中まで確定するときも、Enter と同じく選んでいる案の文節に分ける: 残りの英字は英字のまま残す
+        var k = new Keyboard(converter: BottoConverter()) { PartialCommit = true };
+        k.Type("kyouhabotto ");
+        ShiftEnter(k);
+        Assert.Equal("今日は", k.Host.Document);
+        k.Type("\n");
+        Assert.Equal("今日はbotと", k.Host.Document);
+
+        // 残す案の文節 (pen) の後ろに文節があっても、打ったとおりの順に残す
+        var p = new Keyboard(converter: BottoConverter()) { PartialCommit = true };
+        p.Type("kyouhapendekaku ");
+        Assert.True(p.Host.View!.Clauses!.Count >= 3, string.Join("|", p.Host.View.Clauses));
+        ShiftEnter(p);
+        Assert.Equal("今日は", p.Host.Document);
+        Assert.True(p.Showing is "ぺんでかく" or "penでかく", p.Showing ?? "");
+
+        // 案の文 (botとを) を選び直して途中まで確定しても、その文を変換として覚えない
+        var history = new ConversionHistory(null);
+        var j = new Keyboard(history: history, converter: BottoConverter()) { PartialCommit = true };
+        j.Type("bottowokaku ");
+        Assert.Equal("botとを", j.Host.View!.Clauses![0]);
+        var count = j.Host.View.Candidates.Count;
+        for (var i = 0; i < count; i++) j.Press(VirtualKeys.Space);
+        Assert.Equal("botとを", j.Host.View!.Clauses![0]);
+        ShiftEnter(j);
+        Assert.Equal("botとを", j.Host.Document);
+        Assert.Equal(null, history.Get("ぼっとを"));
+    }
+
+    private static void ShiftEnter(Keyboard k)
+    {
+        k.Host.PhysicalShift = true;
+        k.Key(VirtualKeys.LShift);
+        k.Press(VirtualKeys.Return);
+        k.Key(VirtualKeys.LShift, up: true);
+        k.Host.PhysicalShift = false;
+    }
+
+    [Test]
     public static void Issue1737_ShiftArrowResizesSelectedAlternative()
     {
         // Shift + ← → も、選んでいる案の文節に分けてから区切りを動かす
@@ -1343,7 +1430,10 @@ internal static class IssueReproTests
         k.Key(VirtualKeys.LShift);
         k.Press(VirtualKeys.Space);
         k.Key(VirtualKeys.LShift, up: true);
-        Assert.True(k.Host.View!.Candidates.Contains("今日は負け"), string.Join(" ", k.Host.View.Candidates));
+        // 案で違うのは Make の部分のみなので、今日は は別の文節にし、Make の文節の候補に案を出す
+        Assert.Equal("今日は", k.Host.View!.Clauses![0]);
+        k.Press(VirtualKeys.Right);
+        Assert.True(k.Host.View!.Candidates.Contains("負け"), string.Join(" ", k.Host.View.Candidates));
     }
     [Test]
     public static void Issue1737_SpaceAfterF6ConvertsEverythingAsJapanese()

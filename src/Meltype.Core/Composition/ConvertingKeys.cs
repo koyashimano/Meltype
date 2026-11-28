@@ -59,12 +59,13 @@ internal static class ConvertingKeys
                 Set(ClauseResize.Resize(input, conversion, env, -1));
                 return true;
             case VirtualKeys.Right:
-                conversion = ConversionStart.SplitWholeSentence(conversion);
+                // 案の文節から移るときのみ分ける (ほかの文節から移ってきて、案を選び直せるように)
+                if (conversion.SelectedClause.Clause is Clause.Whole) conversion = ConversionStart.SplitAlternatives(conversion);
                 // 縮めた文節から移るときは、その長さで決める (移らないときは決めない)
                 Set(conversion.Selected + 1 < conversion.Clauses.Count ? ClauseResize.FixClauseLength(conversion).WithSelected(conversion.Selected + 1) : conversion);
                 return true;
             case VirtualKeys.Left:
-                conversion = ConversionStart.SplitWholeSentence(conversion);
+                if (conversion.SelectedClause.Clause is Clause.Whole) conversion = ConversionStart.SplitAlternatives(conversion);
                 Set(conversion.Selected > 0 ? ClauseResize.FixClauseLength(conversion).WithSelected(conversion.Selected - 1) : conversion);
                 return true;
             case VirtualKeys.Return when shift && env.Settings.PartialCommit:
@@ -137,7 +138,8 @@ internal static class ConvertingKeys
     internal static void EnterClauseSelection(CompositionState state, CompositionInput input, CompositionEnv env, int vk)
     {
         if (ConversionStart.StartConversion(state, input, env) is not { } scene) return;
-        var conversion = ConversionStart.SplitWholeSentence(scene.Conversion);
+        // 変換前の矢印キーは文節を選ぶ操作なので、案の文節もすべて文節に分ける (案の文節に入ると、↑ ↓ ・Space で文節の候補ではなく案の文を選ぶことになる)
+        var conversion = ConversionStart.SplitAlternatives(scene.Conversion);
         var shift = state.Shift;
         conversion = conversion.WithSelected(vk switch
         {

@@ -20,13 +20,13 @@ internal static class CompositionRefresh
     /// 候補を開いた後に届いた答えを反映する。文節の区切りを動かしたあとは置き換えない。
     /// 文節の並びが変わる答えは、候補を選び直したか、別の文節へ移動したあとなら置き換えない (選んでいる文節がずれる)。
     /// 候補を選び直した文節は、選んでいる候補を変えずに、新しい候補を上に入れる。何も変わらなければ false。
-    /// 英日の区切りの案を候補にした文全体の文節を選び直したあとも置き換えない。作り直すと選んだ文が新しい案に無くなることがあり、
+    /// 案の文節を選び直したあとも置き換えない。作り直すと選んだ文が新しい案に無くなることがあり、
     /// その案の文節に分けられなくなる (← → で選び直せず、文節ごとの学習もできない)。
     /// </summary>
     private static bool RefreshOpenConversion(CompositionState state, CompositionScene.Converting scene, CompositionEnv env)
     {
         var open = scene.Conversion;
-        if (open.Edits.Resized || scene.Input.Reconversion is not null || open.ChosenClauses is [{ Clause: Clause.Whole, Changed: true }]) return false;
+        if (open.Edits.Resized || scene.Input.Reconversion is not null || open.ChosenClauses.Any(c => c is { Clause: Clause.Whole, Changed: true })) return false;
         // 2 回目の Space で出した一覧 (CandidatesOnSecondSpace) は、答えが届いても出したまま
         var incoming = ConversionStart.BuildConversion(scene.Input, env.WithoutWaiting(), open.StartedBy, open.PreferJapanese) is { } built
             ? built with { CandidatesShown = open.CandidatesShown }

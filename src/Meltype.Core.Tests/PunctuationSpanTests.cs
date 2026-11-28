@@ -138,14 +138,23 @@ internal static class PunctuationSpanTests
     [Test]
     public static void SegmentationAlternatives_ShowWhatIsCommitted()
     {
-        // 英日の区切りの別案があると文全体が 1 つの文節になる。文の途中の打った 。 (娘。 の後ろ) も、確定と同じ文字を見せる
+        // 英日の区切りの別案が文の先頭と末尾 (botto) で違うと、文全体が 1 つの文節になる。文の途中の打った 。 (娘。 の後ろ) も、確定と同じ文字を見せる
         var k = new TypingHarness.Keyboard(converter: new MorningConverter()) { Punctuation = Period };
-        k.Type("tanniwotoru,mo-ningumusume.suki. ");
+        k.Type("botto,mo-ningumusume.suki.suki,botto ");
         Assert.Equal(1, k.Host.View!.Clauses!.Count, "文全体の 1 文節: " + string.Join("|", k.Host.View.Clauses));
         var shown = k.Showing;
         k.Type("\n");
         Assert.Equal(k.Host.Document, shown, "表示と確定が同じ");
-        Assert.True(shown!.EndsWith("モーニング娘。．好き．", StringComparison.Ordinal), shown);
+        Assert.True(shown!.Contains("モーニング娘。．好き．", StringComparison.Ordinal), shown);
+
+        // 案が先頭 (tanniwotoru) のみで違うと、後ろは文節に分ける。分けた文節の打った 。 も、確定と同じ文字を見せる
+        var j = new TypingHarness.Keyboard(converter: new MorningConverter()) { Punctuation = Period };
+        j.Type("tanniwotoru,mo-ningumusume.suki. ");
+        Assert.True(j.Host.View!.Clauses!.Count > 1, string.Join("|", j.Host.View.Clauses));
+        var split = j.Showing;
+        j.Type("\n");
+        Assert.Equal(j.Host.Document, split, "表示と確定が同じ");
+        Assert.True(split!.EndsWith("モーニング娘。．好き．", StringComparison.Ordinal), split);
     }
 
     /// <summary>読みの 、。 で文節を区切り、モーニング娘。 のように 。 を含む語を返す変換エンジン。</summary>

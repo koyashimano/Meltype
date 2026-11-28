@@ -17,14 +17,16 @@ internal static class ClauseResize
     /// </summary>
     internal static Conversion Resize(CompositionInput input, Conversion conversion, CompositionEnv env, int delta)
     {
-        conversion = FixClauseLength(ConversionStart.SplitWholeSentence(conversion));
+        // 案の文節を分け、縮めた文節の長さを決める。区切りを動かさないときは、分ける前の変換を返す (ほかの文節にある案の文節も分けない)
+        var original = conversion;
+        conversion = FixClauseLength(ConversionStart.SplitAlternatives(conversion));
         var clauses = conversion.Clauses.ToList();
         var selected = conversion.Selected;
         var current = clauses[selected];
         var next = selected + 1 < clauses.Count ? clauses[selected + 1] : null;
         // 1 つのまとまりの文節 (ユーティリティ変換の Replace の空の括弧のペア・書き換えた文節) は、区切りを動かさない。書き換えた文節には、前の文節を伸ばしても食い込まない。
         // 動かさないときは区切りを動かしたことにしない (後から届いた答えを当て続ける)
-        if (current.IsUnit || delta > 0 && next is Clause.Rewritten) return conversion;
+        if (current.IsUnit || delta > 0 && next is Clause.Rewritten) return original;
         conversion = conversion with { Edits = conversion.Edits with { Resized = true } };
         // 区切りを動かせないときは、英語の文節を読み直さずにそのままにする
         if (current.IsEnglish && !CanReadAsJapanese(current)) return conversion;

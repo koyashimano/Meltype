@@ -59,12 +59,29 @@ internal static class KeigoTests
             Assert.Equal("承知いたしました", k.Host.Document);
         }
     }
+    [Test]
+    public static void KeigoMode_RewrittenClauseKeepsOtherAlternativesClause()
+    {
+        // 書き換えた文節で Shift+→ を押しても、ほかの文節にある英日の区切りの案の文節 (botと) を分けない
+        var k = new Keyboard(converter: new SplitConverter(new()
+        {
+            ["りょうかい"] = [new("りょうかい", "了解")],
+            ["りょうかいぼっと"] = [new("りょうかい", "了解"), new("ぼっと", "ぼっと")],
+        }))
+        { KeigoMode = true };
+        k.Type("ryoukaibotto ");
+        var before = string.Join("|", k.Host.View!.Clauses!);
+        Assert.Equal(2, k.Host.View.Clauses!.Count, before);
+        k.TypeKeys((VirtualKeys.Right, true));
+        Assert.Equal(before, string.Join("|", k.Host.View!.Clauses!));
+    }
     /// <summary>りょうかい を 了解、きょうはいく を 今日は|行く に変換する変換エンジン。</summary>
     private static SplitConverter Ryoukai() => new(new()
     {
         ["りょうかい"] = [new("りょうかい", "了解")],
         ["きょうはいく"] = [new("きょうは", "今日は"), new("いく", "行く")],
     });
+
     [Test]
     public static void KeigoMode_RewrittenClauseKeepsItsForm_ForClauseKeys()
     {

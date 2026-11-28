@@ -72,7 +72,7 @@ internal abstract record Clause(string Reading, IReadOnlyList<string> Built)
         internal override T Match<T>(Cases<T> cases) => cases.Fixed(this);
     }
 
-    /// <summary>英日の区切りの案ごとの文を候補にした、文全体の文節。Alternatives は候補の文 → その案の文節。</summary>
+    /// <summary>英日の区切りの案ごとの文を候補にした文節 (案の文節)。案によって違う部分のみの文節で、文全体のこともある。Alternatives は候補の文 → その案の文節。</summary>
     public sealed record Whole(string Reading, IReadOnlyList<string> Built, IReadOnlyDictionary<string, IReadOnlyList<Clause>> Alternatives) : Clause(Reading, Built)
     {
         internal override T Match<T>(Cases<T> cases) => cases.Whole(this);
@@ -168,7 +168,7 @@ internal sealed record CommitRecord(ComposedText Text, string Raw, bool English,
 /// <summary>文節の候補の見せる文字。表示・確定・変換エンジンの答えの直しが、同じ形にする。</summary>
 internal static class ClauseText
 {
-    /// <summary>文節 clause の候補 candidate の文字。文全体の文節の案は、確定と同じく案の文節から作る (<see cref="ConversionStart.SplitWholeSentence"/>)。</summary>
+    /// <summary>文節 clause の候補 candidate の文字。案の文節の候補は、確定と同じく案の文節から作る (<see cref="ConversionStart.SplitAlternatives"/>)。</summary>
     /// <remarks>英語の文節のかな・漢字の入った候補 (ハロー・midiか) は日本語の区間にする (英単語の前後の空白は、日本語の区間の中の英字の並びの前後に入る)。</remarks>
     internal static ComposedText Candidate(Clause clause, string candidate) =>
         clause is Clause.Whole whole && whole.Alternatives.TryGetValue(candidate, out var clauses) ? Composed(clauses.Select(c => new ChosenClause(c, ClauseEdit.None)))

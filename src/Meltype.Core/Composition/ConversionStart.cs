@@ -80,7 +80,7 @@ internal static class ConversionStart
     }
 
     /// <summary>
-    /// 区切りを文節にして変換する (<see cref="EngineClauses.BuildClauses"/>)。英日の区切りの別案があれば、文全体を 1 つの文節にして、案ごとの文を候補にする。
+    /// 区切りを文節にして変換する (<see cref="EngineClauses.BuildClauses"/>)。英日の区切りの別案があれば、案によって違う部分を 1 つの文節にして、案ごとの文を候補にする。
     /// F6〜F8 でかなにして見せているときは、打った英字をすべてローマ字として読んで変換する。
     /// </summary>
     internal static CompositionScene.Converting? StartConversion(CompositionState state, CompositionInput input, CompositionEnv env, ConversionTrigger trigger = ConversionTrigger.Other, bool preferJapanese = false)
@@ -125,8 +125,7 @@ internal static class ConversionStart
         var alternatives = utility is null && !asKana ? CompositionText.ConversionSegmentAlternatives(CompositionText.Read(input.Text, env), env, MaxSegmentationAlternatives) : [segments];
         var clauses = EngineClauses.BuildClauses(input, env, alternatives[0], preferJapanese, zenzai: true);
         if (clauses.Count == 0) return null;
-        if (alternatives.Count > 1 && WholeSentenceClause(input, env, [clauses, .. OtherAlternatives(input, env, alternatives, preferJapanese)]) is { } whole)
-            clauses = [whole];
+        if (alternatives.Count > 1) clauses = WithAlternativesClause([clauses, .. OtherAlternatives(input, env, alternatives, preferJapanese)]);
         if (utility is not null) clauses = [WithUtility(input, env, clauses, utility, segments[0].Kana)];
         // 変換したあとに続けて打っていたら、前に選んでいた候補を同じ読みの文節で使う
         clauses = [.. clauses.Select(c => input.KeptChoices.TryGetValue(c.Reading, out var kept) && c.Built.Contains(kept) ? ClauseCandidates.Prefer(c, kept) : c)];
@@ -155,52 +154,111 @@ internal static class ConversionStart
         [.. alternatives.Skip(1).Select(a => EngineClauses.BuildClauses(input, env, a, preferJapanese, zenzai: false)).Where(c => c.Count > 0)];
 
     /// <summary>
-    /// 区切りの案ごとの文節 (先頭がいちばん良い案) を、文全体の 1 つの文節にする。候補は案ごとの文 (botto → botと、ボット) の後ろに、
-    /// 文節が 1 つの案のその文節の候補 (sushi → 寿司 の 鮨・すし)。案の文がすべて同じなら null。
+    /// 区切りの案ごとの文節 (先頭がいちばん良い案) の、案によって違う部分を 1 つの文節 (案の文節) にする。候補は案ごとのその部分の文
+    /// (botto → botと、ボット) の後ろに、その部分が 1 つの文節の案のその文節の候補 (sushi → 寿司 の 鮨・すし)。
+    /// 前後の、どの案でも同じ打鍵を同じ読みの文節にした部分は、いちばん良い案の文節のまま残す。案のない部分を、案を選ばずに文節ごとに選び直せるようにするため。
+    /// 案によって違う部分の文がすべて同じなら、いちばん良い案の文節。
     /// </summary>
-    private static Clause? WholeSentenceClause(CompositionInput input, CompositionEnv env, List<List<Clause>> alternatives)
+    private static List<Clause> WithAlternativesClause(List<List<Clause>> alternatives)
     {
+        var best = alternatives[0];
+        var (head, tail) = SharedEnds(alternatives);
         var texts = new Dictionary<string, IReadOnlyList<Clause>>(StringComparer.Ordinal);
-        foreach (var clauses in alternatives) texts.TryAdd(string.Concat(clauses.Select(c => c.First)), clauses);
-        if (texts.Count < 2) return null;
-        var whole = new Clause.Whole(CompositionText.AllKana(CompositionText.Read(input.Text, env), env, final: true), [.. texts.Keys], texts) { Raw = CompositionText.Raw(CompositionText.Read(input.Text, env)) };
-        return whole with { Built = WithSingleClauseCandidates(whole, whole.Built, null) };
+        foreach (var clauses in alternatives)
+        {
+            var middle = clauses.GetRange(head, clauses.Count - head - tail);
+            texts.TryAdd(string.Concat(middle.Select(c => c.First)), middle);
+        }
+        if (texts.Count < 2) return best;
+        var differing = best.GetRange(head, best.Count - head - tail);
+        // 読みは打ったとおりのかな (英語の文節は打った英字のローマ字の読み)。打鍵が分からない文節があれば、打鍵の一部のみを Raw にしない
+        var keys = differing.Select(TypedKeys).ToList();
+        var choice = new Clause.Whole(string.Concat(differing.Select(c => c.IsEnglish ? c.Kana ?? c.Reading : c.Reading)), [.. texts.Keys], texts) { Raw = keys.Contains(null) ? null : string.Concat(keys) };
+        choice = choice with { Built = WithSingleClauseCandidates(choice, choice.Built, null) };
+        return [.. best.Take(head), choice, .. best.TakeLast(tail)];
     }
 
     /// <summary>
-    /// 文全体の文節の候補 candidates の後ろに、文節が 1 つの案のその文節の候補を足した並び。
+    /// 区切りの案のすべてで、先頭 (head) と末尾 (tail) から同じ打鍵を同じ読みの文節にした文節の数。どの案にも、間に 1 つ以上の文節を残す。
+    /// 文字はいちばん良い案のみ Zenzai に頼むので、案どうしで違うことがある。比べない。
+    /// </summary>
+    private static (int Head, int Tail) SharedEnds(List<List<Clause>> alternatives)
+    {
+        var shortest = alternatives.Min(c => c.Count);
+        bool Same(Func<List<Clause>, Clause> pick)
+        {
+            var first = pick(alternatives[0]);
+            return TypedKeys(first) is { } keys &&
+                alternatives.All(c => pick(c) is var clause && clause.IsEnglish == first.IsEnglish && clause.Reading == first.Reading && TypedKeys(clause) == keys);
+        }
+        var head = 0;
+        while (head < shortest - 1 && Same(c => c[head])) head++;
+        var tail = 0;
+        while (head + tail < shortest - 1 && Same(c => c[^(tail + 1)])) tail++;
+        return (head, tail);
+    }
+
+    /// <summary>文節の打鍵 (英語の文節は読みが打った英字)。分からなければ null。</summary>
+    private static string? TypedKeys(Clause clause) => clause.IsEnglish ? clause.Reading : clause.Raw;
+
+    /// <summary>
+    /// 案の文節の候補 candidates の後ろに、文節が 1 つの案のその文節の候補を足した並び。
     /// expansions は変換の変換エンジンの一覧 (案の中の文節の一覧を開いていれば、その一覧の候補を足す)。
     /// 短い読みの候補は追加しない (選んでも縮められず、残りの読みが消える)。
     /// </summary>
-    internal static List<string> WithSingleClauseCandidates(Clause.Whole whole, IReadOnlyList<string> candidates, ImmutableDictionary<Clause, ClauseExpansion>? expansions) =>
-        ClauseCandidates.Distinct([.. candidates, .. whole.Alternatives.Values.Where(c => c is [_]).SelectMany(c => new ChosenClause(c[0], ClauseEdit.None, expansions).FullLength)]);
+    internal static List<string> WithSingleClauseCandidates(Clause.Whole choice, IReadOnlyList<string> candidates, ImmutableDictionary<Clause, ClauseExpansion>? expansions) =>
+        ClauseCandidates.Distinct([.. candidates, .. choice.Alternatives.Values.Where(c => c is [_]).SelectMany(c => new ChosenClause(c[0], ClauseEdit.None, expansions).FullLength)]);
 
     /// <summary>
-    /// 文全体の文節 (<see cref="Clause.Whole"/>) を、選んでいる案の文節に分ける。文節ごとに候補を選び直す・区切りを動かす・確定する前に呼ぶ。
-    /// 文節が 1 つの案の候補を選んでいれば、その文節でその候補を選ぶ。
-    /// 文全体の文節でなければ何もしない。どの案にも無い文 (打ち始めの ・ を Space で / にした文) を選んでいれば、分けずに学習しない文節にする。
-    /// 分けたら、後から届いた変換エンジンの答えで文全体の文節に戻さない (<see cref="ConversionEdits.Resized"/>)。
+    /// 案の文節 (<see cref="Clause.Whole"/>) を、選んでいる案の文節に分ける (<see cref="Split"/>)。文節ごとに候補を選び直す・区切りを動かす・確定する前に呼ぶ。
+    /// 選んでいた文節は、分けた文節の先頭か、元の文節のまま。案の文節がなければ何もしない (conversion をそのまま返す)。
+    /// 分けたら、後から届いた変換エンジンの答えで案の文節に戻さない (<see cref="ConversionEdits.Resized"/>)。
     /// </summary>
-    internal static Conversion SplitWholeSentence(Conversion conversion)
+    internal static Conversion SplitAlternatives(Conversion conversion)
     {
-        if (conversion.Clauses is not [Clause.Whole { Alternatives: var alternatives } wholeClause]) return conversion;
-        var whole = conversion.Chosen(0);
-        if (SelectedAlternative(wholeClause, whole) is not { } clauses)
-            return conversion.Replace(whole.Clause, whole.Clause with { NotLearned = whole.Clause.NotLearned.Add(whole.Text) });
-        var edits = conversion.Edits with { Selected = 0, Resized = true };
-        if (!alternatives.ContainsKey(whole.Text) && clauses is [var single])
-            edits = edits with { Clauses = edits.Clauses.SetItem(single, edits.Of(single) with { Choice = whole.Text, Changed = whole.Changed }) };
-        return conversion with { Clauses = clauses, Edits = edits };
+        // どの案にもない文 (打ち始めの ・ を Space で / にした文) を選んでいれば、分けずに学習しない文節にする
+        foreach (var clause in conversion.ChosenClauses)
+        {
+            if (clause.Clause is Clause.Whole whole && SelectedAlternative(whole, clause) is null && !clause.NotLearned.Contains(clause.Text))
+                conversion = conversion.Replace(whole, whole with { NotLearned = whole.NotLearned.Add(clause.Text) });
+        }
+        var split = conversion.ChosenClauses.Select(Split).ToList();
+        var chosen = split.SelectMany(c => c).ToList();
+        List<Clause> clauses = [.. chosen.Select(c => c.Clause)];
+        if (clauses.SequenceEqual(conversion.Clauses)) return conversion;
+        return conversion with
+        {
+            Clauses = clauses,
+            Edits = conversion.Edits with
+            {
+                Selected = split.Take(conversion.Selected).Sum(c => c.Count),
+                Resized = true,
+                // ほかの文節の操作は同じまま
+                Clauses = conversion.Edits.Clauses.SetItems(chosen.Select(c => KeyValuePair.Create(c.Clause, c.Edit))),
+            },
+        };
     }
 
     /// <summary>
-    /// 文全体の文節で選んでいる案の文節。文節が 1 つの案の候補を選んでいれば、その文節。どの案にも無い文なら null。
+    /// 文節を、選んでいる案の文節にする。案の文節でなければその文節のみ。文節が 1 つの案の候補を選んでいれば、その文節でその候補を選ぶ。
+    /// どの案にもない文を選んでいれば、その文節のみ。
     /// </summary>
-    private static IReadOnlyList<Clause>? SelectedAlternative(Clause.Whole clause, ChosenClause whole) =>
-        clause.Alternatives.TryGetValue(whole.Text, out var clauses) ? clauses
-        : clause.Alternatives.Values.FirstOrDefault(c => c is [var only] && new ChosenClause(only, ClauseEdit.None, whole.Expansions).FullLength.Contains(whole.Text));
+    private static IReadOnlyList<ChosenClause> Split(ChosenClause clause)
+    {
+        if (clause.Clause is not Clause.Whole whole || SelectedAlternative(whole, clause) is not { } clauses) return [clause];
+        if (!whole.Alternatives.ContainsKey(clause.Text) && clauses is [var single])
+            return [new ChosenClause(single, ClauseEdit.None with { Choice = clause.Text, Changed = clause.Changed }, clause.Expansions)];
+        return [.. clauses.Select(c => new ChosenClause(c, ClauseEdit.None, clause.Expansions))];
+    }
 
-    /// <summary>文節の読み (英語の文節は打った英字)。文全体の文節は、選んでいる案の読み。</summary>
+    /// <summary>
+    /// 案の文節で選んでいる案の文節。文節が 1 つの案の候補を選んでいれば、その文節。どの案にもない文なら null。
+    /// </summary>
+    private static IReadOnlyList<Clause>? SelectedAlternative(Clause.Whole clause, ChosenClause choice) =>
+        clause.Alternatives.TryGetValue(choice.Text, out var clauses) ? clauses
+        : clause.Alternatives.Values.FirstOrDefault(c => c is [var only] && new ChosenClause(only, ClauseEdit.None, choice.Expansions).FullLength.Contains(choice.Text));
+
+    /// <summary>文節の読み (英語の文節は打った英字)。案の文節は、選んでいる案の読み。</summary>
     internal static string Reading(ChosenClause clause) =>
         clause.Clause is Clause.Whole whole && SelectedAlternative(whole, clause) is { } selected ? string.Concat(selected.Select(c => c.Reading)) : clause.Reading;
 
