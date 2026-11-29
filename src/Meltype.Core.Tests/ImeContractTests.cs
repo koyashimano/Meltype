@@ -59,6 +59,9 @@ internal static class ImeContractTests
 
         public string? OtherTipVersion => null;
 
+        /// <summary>macOS 標準の日本語入力に合わせるフロントか。</summary>
+        public bool FollowsMacInputMethod { get; init; }
+
         public int Sessions => Host.SessionCount;
 
         public void CloseAll() => Host.CloseAll();
@@ -1649,6 +1652,27 @@ internal static class ImeContractTests
         Assert.True(modes.Count < 1000, modes.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(false, modes.Get("app999.exe\t"), "新しいものは残る");
         Assert.Equal(null, modes.Get("app0.exe\t"), "古いものは忘れる");
+    }
+
+    [Test]
+    public static void FieldMode_IsNotLearnedOnMac()
+    {
+        // Mac の入力モードはすべてのアプリで共有し、アプリの外からも切り替わる。アプリごとに覚えると、入力欄に入り直したときにモードが変わる。
+        // 一般のアプリで検証する (コードの入力欄では、行の判定でも英数になる)
+        var modes = new Meltype.Learning.FieldModes(null);
+        var front = new Front { Services = new() { FieldModes = modes }, App = "com.example.editor", SendsImeOpen = false, FollowsMacInputMethod = true };
+        // 入ってすぐ英数にし、1 打してから日本語に切り替える
+        front.Event("CaretMoved", extra: Entered);
+        Assert.True(!Japanese(front.Event("AlphanumericModeSelected")), front.Trace);
+        front.Key('j');
+        Assert.True(Japanese(front.Event("JapaneseModeSelected")), front.Trace);
+        Assert.True(Japanese(front.Event("CaretMoved", extra: Entered)), "入り直しても日本語のまま\n" + front.Trace);
+        // 以前に覚えたもの (fieldmodes.json) も使わない
+        modes.Remember(Meltype.Learning.FieldModes.KeyOf(front.App, null)!, false);
+        Assert.True(Japanese(front.Event("CaretMoved", extra: Entered)), "覚えたモードにしない\n" + front.Trace);
+        modes.Remember(Meltype.Learning.FieldModes.KeyOf(front.App, null)!, true);
+        front.Event("AlphanumericModeSelected");
+        Assert.True(!Japanese(front.Event("CaretMoved", extra: Entered)), "日本語と覚えていても、英数のまま\n" + front.Trace);
     }
 
     [Test]

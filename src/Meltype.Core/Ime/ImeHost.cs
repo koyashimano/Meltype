@@ -66,6 +66,9 @@ public sealed class ImeHost
                     CandidatesOnSecondSpace = () => true,
                     LiveConversionWaitMs = MacLiveConversionWaitMs,
                     ShorterCandidates = parts.Converter is HybridConverter hybrid ? hybrid.ShorterCandidates : null,
+                    // 入力モードはすべてのアプリで共有し、アプリの外からも切り替わる。アプリごとに覚えると、
+                    // 入力欄に入り直すたびに、共有のモードを覚えたモードで上書きする
+                    FieldModes = null,
                 },
             }
             : parts;
