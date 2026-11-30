@@ -87,7 +87,7 @@ internal static class ClauseResize
         part = part with { Raw = raws?[selected], Leading = 0, ShrunkFrom = new ShrunkFrom(whole, rest) };
         (clauses[selected], clauses[selected + 1]) = (part, rest);
         // 縮める前の一覧を引き継ぐ (ないと、縮めた読みの候補の一覧を頼んでしまい、読み全体の候補に戻れない)。whole の一覧も、戻るときのために残す
-        return conversion with { Clauses = clauses, Expansions = conversion.Expansions.TryGetValue(whole, out var expansion) ? conversion.Expansions.SetItem(part, expansion) : conversion.Expansions };
+        return conversion with { Clauses = clauses, Expansions = conversion.Expansions.SetItem(part, conversion.Expansions[whole]) };
     }
 
     /// <summary>

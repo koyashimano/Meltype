@@ -732,6 +732,8 @@ internal static class ClauseCandidatesTests
         DownUntilFirst(k, "私");
         k.Press(VirtualKeys.Right);
         Assert.Equal("私|は|学生です", ClauseTexts(k));
+        // 残りの読みの文節にも、区切りを動かしたときと同じく、打ったままの英字の候補がある
+        Assert.True(k.Host.View!.Candidates.Contains("ha"), string.Join("|", k.Host.View!.Candidates));
         k.Press(VirtualKeys.Left);
         k.Press(VirtualKeys.Down);
         Assert.Equal(3, k.Host.View!.Clauses!.Count, "戻ったあとは今の読み (わたし) の候補のみ: " + ClauseTexts(k));

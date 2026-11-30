@@ -192,7 +192,7 @@ internal sealed record Conversion(IReadOnlyList<Clause> Clauses, ConversionTrigg
 
     /// <summary>
     /// 文節を選んだときに、変換エンジンの候補の一覧を文節の候補 (<see cref="Clause.Built"/>) に入れた並び (<see cref="ClauseCandidates.ExpandSelected"/>)。
-    /// 変換エンジンから届いた一覧なので、ユーザーの操作 (<see cref="Edits"/>) でなく変換の側に、文節の参照ごとに持つ。文全体の文節の案の中の文節の一覧も入る。
+    /// 変換エンジンから届いた一覧なので、ユーザーの操作 (<see cref="Edits"/>) でなく変換の側に、文節の参照ごとに持つ。案の文節の、案の中の文節の一覧も入る。
     /// </summary>
     public ImmutableDictionary<Clause, ClauseExpansion> Expansions { get; init; } = ImmutableDictionary<Clause, ClauseExpansion>.Empty.WithComparers(ReferenceEqualityComparer.Instance);
 
