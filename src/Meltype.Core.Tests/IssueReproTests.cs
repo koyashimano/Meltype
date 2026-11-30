@@ -1365,6 +1365,34 @@ internal static class IssueReproTests
     });
 
     [Test]
+    public static void Issue1737_SymbolsFollowTheChosenAlternative()
+    {
+        // 打った対になる記号の表記は案によって違う ("botと"・”ぼっと”) ので、案を選び直したら記号もその案の表記になる
+        foreach (var (keys, expected) in new[]
+        {
+            ("\"botto\"", "”ぼっと”"),
+            ("{botto}", "｛ぼっと｝"),
+            ("\"dottonetto\"", "\"dotとねっと\""),
+            ("{botto}kyou{botto}", "{botと}今日｛ぼっと｝"),
+            ("\"botto\"kyou\"botto\"", "\"botと\"今日”ぼっと”"),
+        })
+        {
+            var k = new Keyboard();
+            k.Type(keys + " ");
+            k.Press(VirtualKeys.Down);
+            Assert.Equal(expected, string.Concat(k.Host.View!.Clauses!));
+        }
+
+        // 表記がどの案でも同じ記号を選び直したら、案の文節の中にある対の相手も同じ表記にする
+        var p = new Keyboard(converter: BottoConverter());
+        p.Type("\"kyouhabotto\"botto ");
+        while (p.Host.View!.SelectedClause > 0) p.Press(VirtualKeys.Left);
+        for (var i = 0; i < 10 && p.Host.View!.Clauses![0] != "\""; i++) p.Press(VirtualKeys.Down);
+        p.Type("\n");
+        Assert.Equal("\"今日はbotと\"botと", p.Host.Document);
+    }
+
+    [Test]
     public static void Issue1737_ShiftEnterSplitsTheAlternativesClause()
     {
         // Shift + Enter で途中まで確定するときも、Enter と同じく選んでいる案の文節に分ける: 残りの英字は英字のまま残す

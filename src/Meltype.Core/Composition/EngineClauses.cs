@@ -218,7 +218,7 @@ internal static class EngineClauses
     /// 句読点か、日本語の中で全角にした記号 (！ ？) だけの文節で、最初の候補が読みのままか、打っている間の表示と同じ半角に決めたものか。
     /// 変換エンジン・学習で選んだ別の記号は変えない。
     /// </summary>
-    private static bool IsTypedSymbols(Clause clause) =>
+    internal static bool IsTypedSymbols(Clause clause) =>
         clause.Reading.Length > 0 && clause.Reading.All(c => ComposedText.IsMark(c) || c is >= '！' and <= '～' && !char.IsLetterOrDigit(c)) &&
         (clause.First == clause.Reading || clause.First == CompositionText.SymbolsToHalfWidth(clause.Reading).Replace('、', ',').Replace('。', '.'));
 

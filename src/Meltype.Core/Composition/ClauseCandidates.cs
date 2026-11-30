@@ -238,6 +238,8 @@ internal static class ClauseCandidates
     /// </summary>
     internal static Conversion Choose(CompositionInput input, Conversion conversion, CompositionEnv env, string text)
     {
+        // 対の相手が案の文節の中にあると同じ表記にできないので、先に分ける
+        if (EngineClauses.IsPairedSymbol(conversion.SelectedClause.Clause)) conversion = ConversionStart.SplitAlternatives(conversion);
         var chosen = conversion.SelectedClause;
         conversion = ClauseResize.WithClauseLength(input, conversion, env, chosen.LengthOf(text));
         var clause = conversion.SelectedClause.Clause;

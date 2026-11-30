@@ -181,6 +181,7 @@ internal static class ConversionStart
     /// <summary>
     /// 区切りの案のすべてで、先頭 (head) と末尾 (tail) から同じ打鍵を同じ読みの文節にした文節の数。どの案にも、間に 1 つ以上の文節を残す。
     /// 文字はいちばん良い案のみ Zenzai に頼むので、案どうしで違うことがある。比べない。
+    /// 打った記号は、案の中の文字で表記が決まる (<see cref="EngineClauses.WithSymbolWidths"/>) ので、最初の候補も比べる。案の文節の外に残すと、案を選び直しても表記が変わらない。
     /// </summary>
     private static (int Head, int Tail) SharedEnds(List<List<Clause>> alternatives)
     {
@@ -189,7 +190,8 @@ internal static class ConversionStart
         {
             var first = pick(alternatives[0]);
             return TypedKeys(first) is { } keys &&
-                alternatives.All(c => pick(c) is var clause && clause.IsEnglish == first.IsEnglish && clause.Reading == first.Reading && TypedKeys(clause) == keys);
+                alternatives.All(c => pick(c) is var clause && clause.IsEnglish == first.IsEnglish && clause.Reading == first.Reading && TypedKeys(clause) == keys &&
+                    (!(EngineClauses.IsPairedSymbol(first) || EngineClauses.IsTypedSymbols(first)) || clause.First == first.First));
         }
         var head = 0;
         while (head < shortest - 1 && Same(c => c[head])) head++;
