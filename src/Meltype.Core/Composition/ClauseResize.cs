@@ -80,7 +80,11 @@ internal static class ClauseResize
         // 候補を選んでいる途中なので、残りの読みは Zenzai を待たずに変換する
         clauses.Insert(selected + 1, Reconvert(input, clauses, conversion, env, selected + 1, whole.Reading[length..], quick: true));
         // ほかの文節は前の変換と同じものなので、新しい 2 つの文節のみ打った英字を入れる。残りの読みの文節には、区切りを動かしたときと同じ候補を追加する
-        var part = whole with { Reading = whole.Reading[..length] };
+        // 変換エンジンの答えは、読み全体の答えを残さず、縮めた読みのものにする。ShorterCandidates は読みの長さごとに変換エンジンの答えを先に返すので、その長さの最初の候補。
+        // 短い候補は日本語の文節にのみ出すので、whole は日本語の文節
+        var expansion = conversion.Expansions[whole];
+        var engine = expansion.Candidates.First(c => expansion.Lengths.GetValueOrDefault(c) == length);
+        Clause part = (Clause.Japanese)whole with { Reading = whole.Reading[..length], EngineAnswer = engine };
         clauses[selected] = part;
         var raws = Raws(input, clauses, env);
         var rest = ClauseCandidates.WithTypedCandidates(input, env, clauses[selected + 1] with { Raw = raws?[selected + 1] });
@@ -138,11 +142,11 @@ internal static class ClauseResize
     /// 文脈は、変換ボックスの中でその文節より前に見えている文字まで。
     /// 候補の一覧は文節を選んだときに新しい読みで取り直し、打った英字は RestoreRaw が取り直す。
     /// </summary>
-    /// <param name="quick">Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。</param>
+    /// <param name="quick">Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。打った英字は呼び出し元 (WithClauseLength) が入れる。</param>
     private static Clause Reconvert(CompositionInput input, List<Clause> clauses, Conversion conversion, CompositionEnv env, int index, string reading, bool quick = false)
     {
-        var before = string.Concat(clauses.Take(index).Select(c => conversion.Chosen(c).Text));
-        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, quick ? null : EngineClauses.SegmentBefore(env, before), zenzai: !quick);
+        var before = quick ? null : EngineClauses.SegmentBefore(env, string.Concat(clauses.Take(index).Select(c => conversion.Chosen(c).Text)));
+        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, before, zenzai: !quick);
         Clause clause = new Clause.Japanese(reading, ClauseCandidates.CandidateList(env, reading, inContext: null, standalone: converted))
         {
             EngineAnswer = converted,

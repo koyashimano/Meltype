@@ -37,6 +37,20 @@ internal static class CommittedClausesTests
     }
 
     [Test]
+    public static void ShorterCandidate_UsesTheShrunkEngineAnswer()
+    {
+        // 候補の一覧の短い候補 (Mac) で縮めた文節も、区切りを動かしたときと同じく、読み全体の答え (私は) を残さない
+        var converter = new TypingHarness.SplitConverter(new() { ["わたしは"] = [new("わたしは", "私は")], ["は"] = [new("は", "葉")] });
+        var services = new CompositionServices { ShorterCandidates = (reading, _) => reading == "わたしは" ? [("私", 3)] : [] };
+        var (state, env) = Composing("watasiha", liveConversion: false, converter, services);
+        Press(state, env, VirtualKeys.Space, ' ');
+        for (var i = 0; i < 10 && Scene(state) is CompositionScene.Converting { Conversion.Clauses.Count: 1 }; i++) Press(state, env, VirtualKeys.Down);
+        Assert.Equal("わたし|私|私 / は|葉|葉", Joined(CompositionCommit.CommittedClauses(Scene(state), env)));
+        Press(state, env, VirtualKeys.F6);
+        Assert.Equal("わたし|私|わたし / は|葉|は", Joined(CompositionCommit.CommittedClauses(Scene(state), env)));
+    }
+
+    [Test]
     public static void F6OnLiveConversion_RebuildsTheAutoClauses()
     {
         var (state, env) = Composing("kyouha", liveConversion: true);
