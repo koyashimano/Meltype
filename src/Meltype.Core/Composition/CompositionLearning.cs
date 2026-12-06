@@ -89,13 +89,19 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
         if (ConversionHistory.IsLearnableReading(reading) && !StaleWords.IsStale(reading, kana)) services.History?.Remember(reading, kana);
     }
 
+    /// <summary>その読みで覚えた変換を忘れる。読みのまま (ひらがな) を覚えていれば残す。</summary>
+    public void ForgetConversion(string reading)
+    {
+        if (services.History is { } history && history.Get(reading) != reading) history.Forget(reading);
+    }
+
     /// <summary>
     /// ユーザーが自分で英字 / かなに直して確定した語を覚える (api と打って F10 で英字にした → 次から api は英字)。
     /// 自動の判定と違う方を選んだときだけ。1 語の英字だけを対象にする。automatic は自動の判定の区間。
     /// wordContinues: 英字にしたあと続けて英字を打って確定した (ge → F10 → t)。確定した英字は語の途中なので、英語として覚えない
     /// (覚えると、ge で始まる日本語 (げんいん・げんじつ) までずっと英字になっていた)。
     /// </summary>
-    public void LearnLanguage(TextReading text, IReadOnlyList<CompositionSegment> automatic, bool? context, bool wordContinues = false)
+    public void LearnLanguage(TextReading text, IReadOnlyList<CompositionSegment> automatic, bool? context, bool wordContinues)
     {
         var raw = CompositionText.Raw(text);
         if (raw.Length < 2 || !raw.All(char.IsAsciiLetter)) return;
@@ -124,5 +130,56 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
         if (!text.Any(c => c is >= '一' and <= '鿿' or >= '㐀' and <= '䶿') || reading.Length < 3 || reading.Any(char.IsAsciiLetter)) return;
         if (StaleWords.IsStale(reading, text)) return;
         phrases.Remember(reading, text);
+    }
+
+    /// <summary>予測変換の候補を確定したら、覚え直して次からより前に出す。</summary>
+    public void RememberPrediction(string reading, string text) => services.Predictor?.Phrases?.Remember(reading, text);
+}
+
+/// <summary>
+/// 確定して学習すること。出来事の処理の中では学習せずに出来事の出力 (<see cref="EventOutput.Learned"/>) に積み、応答を作った後に
+/// <see cref="CompositionOutput.Result"/> がまとめて学習する。同じ出来事の中では、学習した結果を読まない
+/// (Shift+Enter で選んだ文節まで確定した後の残りの文節も、学習する前の答えで見せる)。
+/// </summary>
+internal abstract record LearningEffect
+{
+    private LearningEffect() { }
+
+    public abstract void Apply(CompositionLearning learning);
+
+    /// <summary>確定した文節 (<see cref="CompositionLearning.Learn"/>)。</summary>
+    public sealed record Clauses(IReadOnlyList<ChosenClause> Chosen, bool? Context) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.Learn(Chosen, Context);
+    }
+
+    /// <summary>入力全体をかなの形にして確定した読み (<see cref="CompositionLearning.LearnKana"/>)。</summary>
+    public sealed record Kana(string Reading, string Text) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.LearnKana(Reading, Text);
+    }
+
+    /// <summary>変換せずにひらがなにして確定した読みで覚えた変換 (<see cref="CompositionLearning.ForgetConversion"/>)。</summary>
+    public sealed record ForgetConversion(string Reading) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.ForgetConversion(Reading);
+    }
+
+    /// <summary>変換せずに確定した入力の英語 / 日本語 (<see cref="CompositionLearning.LearnLanguage"/>)。</summary>
+    public sealed record Language(TextReading Text, IReadOnlyList<CompositionSegment> Automatic, bool? Context, bool WordContinues) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.LearnLanguage(Text, Automatic, Context, WordContinues);
+    }
+
+    /// <summary>予測変換のための語句 (<see cref="CompositionLearning.RememberPhrase"/>)。</summary>
+    public sealed record Phrase(string Reading, string Text) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.RememberPhrase(Reading, Text);
+    }
+
+    /// <summary>確定した予測変換の候補 (<see cref="CompositionLearning.RememberPrediction"/>)。</summary>
+    public sealed record Prediction(string Reading, string Text) : LearningEffect
+    {
+        public override void Apply(CompositionLearning learning) => learning.RememberPrediction(Reading, Text);
     }
 }

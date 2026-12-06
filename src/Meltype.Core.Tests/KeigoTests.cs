@@ -13,14 +13,14 @@ using Meltype.Input;
 using Meltype.Learning;
 using Meltype.Libraries.Chars;
 using Meltype.Notation;
-using static Meltype.Tests.TypingHarness;
+using static Meltype.DevTools.TypingHarness;
 
 namespace Meltype.Tests;
 
 /// <summary>敬語モード (文節リライト層の敬語の規則)。</summary>
-internal static class KeigoTests
+public static class KeigoTests
 {
-    [Test]
+    [Fact]
     public static void Keigo_IsOfferedAfterEngineCandidates()
     {
         // #352: よく使う動詞の尊敬語・謙譲語も候補に出す。最初の候補 (変換エンジンの結果) は変えない
@@ -36,7 +36,7 @@ internal static class KeigoTests
     /// <summary>敬語モードの書き換えの規則を、変換エンジンが返した文節の並びに当てる。</summary>
     private static List<Clause> Keigo(IReadOnlyList<Clause> clauses, string? before = null) =>
         EngineClauses.RewriteConverted(clauses, new Meltype.Rewriting.ConvertedContext(before ?? "", Keigo: true));
-    [Test]
+    [Fact]
     public static void KeigoMode_IdiomRewrittenAgain_KeepsTheIdiomAsACandidate()
     {
         // 定型句でまとめた形 (伺います) をさらに書き換えても (まいります)、まとめた形を候補に残し、どちらも学習しない
@@ -45,7 +45,7 @@ internal static class KeigoTests
         Assert.Equal("まいります|伺います|行きます", string.Join("|", merged.Built));
         Assert.True(merged.NotLearned.SetEquals(["まいります", "伺います"]), string.Join(",", merged.NotLearned));
     }
-    [Test]
+    [Fact]
     public static void KeigoMode_RewrittenClauseKeepsItsBoundaries()
     {
         // 書き換えた文節 (敬語) は 1 つのまとまりで、Shift+←→ で区切りを動かして読み直さない (元に戻すのは候補から)
@@ -59,7 +59,7 @@ internal static class KeigoTests
             Assert.Equal("承知いたしました", k.Host.Document);
         }
     }
-    [Test]
+    [Fact]
     public static void KeigoMode_RewrittenClauseKeepsOtherAlternativesClause()
     {
         // 書き換えた文節で Shift+→ を押しても、ほかの文節にある英日の区切りの案の文節 (botと) を分けない
@@ -82,7 +82,7 @@ internal static class KeigoTests
         ["きょうはいく"] = [new("きょうは", "今日は"), new("いく", "行く")],
     });
 
-    [Test]
+    [Fact]
     public static void KeigoMode_RewrittenClauseKeepsItsForm_ForClauseKeys()
     {
         // 設定「変換中の F6〜F10 は選んだ文節だけ」「変換中の Esc は選んだ文節だけをかなに戻す」でも、書き換えた文節の形は変えない
@@ -97,7 +97,7 @@ internal static class KeigoTests
             Assert.Equal(before, k.Showing, $"{key} でも書き換えたまま");
         }
     }
-    [Test]
+    [Fact]
     public static void KeigoMode_RealtimeConversion()
     {
         foreach (var (typed, expected) in new[]

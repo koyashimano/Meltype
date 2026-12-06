@@ -13,14 +13,14 @@ using Meltype.Input;
 using Meltype.Learning;
 using Meltype.Libraries.Chars;
 using Meltype.Notation;
-using static Meltype.Tests.TypingHarness;
+using static Meltype.DevTools.TypingHarness;
 
 namespace Meltype.Tests;
 
 /// <summary>変換の候補の一覧 (足す候補・並べ方・ユーティリティ変換)。</summary>
-internal static class ClauseCandidatesTests
+public static class ClauseCandidatesTests
 {
-    [Test]
+    [Fact]
     public static void UtilityRanking_RemembersTheTimeFormatAndDoesNotReplaceTheFirstCandidate()
     {
         var formats = new ChoiceCounts(null, "ユーティリティ変換の書式の学習データ");
@@ -44,7 +44,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("18:05", next.Showing, "候補一覧を展開しても2番目");
         Assert.True(!next.Host.View!.Candidates.Contains("17:22"), "古い時刻が出ない");
     }
-    [Test]
+    [Fact]
     public static void UtilityRanking_KeepsTheFormatWhenTwoFormatsGiveTheSameText()
     {
         // 10 時台は H:mm と HH:mm がどちらも 10:30 になる。HH:mm で打ち続けた人には、9 時台も 09:30 を上げる
@@ -61,7 +61,7 @@ internal static class ClauseCandidatesTests
         next.Type("9ji30funn ");
         Assert.Equal("09:30", next.Host.View!.Candidates[1]);
     }
-    [Test]
+    [Fact]
     public static void UtilityRanking_TieKeepsTheCandidateListedFirst()
     {
         // 2 つの書式を同じ回数選んだら、候補の一覧で先に並ぶ候補 (9:30) を上げる。書式の並びの順 (文字のハッシュの順など) では決めない
@@ -81,7 +81,7 @@ internal static class ClauseCandidatesTests
             Assert.Equal("9:30", next.Host.View!.Candidates[1], $"{i} 回目");
         }
     }
-    [Test]
+    [Fact]
     public static void UtilityRanking_RelatedTermsAreNeverFirst()
     {
         foreach (var (typed, preferred, related) in new[]
@@ -111,7 +111,7 @@ internal static class ClauseCandidatesTests
             Assert.Equal(related, next.Host.View!.Candidates[1]);
         }
     }
-    [Test]
+    [Fact]
     public static void Now_ChosenTimeIsNotLearned()
     {
         // いま → 17:22 を選んで確定しても覚えない (覚えると、次の いま で古い時刻が最初に出る)
@@ -126,7 +126,7 @@ internal static class ClauseCandidatesTests
         next.Type("ima ");
         Assert.Equal(first, next.Showing, "最初の候補は前と同じ (時刻を覚えていない)");
     }
-    [Test]
+    [Fact]
     public static void Misspelling_KudashiaOffersKudasai()
     {
         var keyboard = new Keyboard();
@@ -136,7 +136,7 @@ internal static class ClauseCandidatesTests
         keyboard.Type("\n");
         Assert.Equal("ください", keyboard.Host.Document);
     }
-    [Test]
+    [Fact]
     public static void Now_ShowsCurrentTime()
     {
         // #208: いま・なう を変換すると、今の時刻 (17:22 / 17時22分 / 午後5時22分) も候補に出る
@@ -166,7 +166,7 @@ internal static class ClauseCandidatesTests
         other.Type("imada ");
         Assert.True(!other.Host.View!.Candidates.Contains("17:22"), "いま だけの文節のとき");
     }
-    [Test]
+    [Fact]
     public static void BareTimestampNamesStillCommitAsEnglish()
     {
         foreach (var word in new[] { "unix", "epoch" })
@@ -176,7 +176,7 @@ internal static class ClauseCandidatesTests
             Assert.Equal(word + " ", keyboard.Host.Document, word);
         }
     }
-    [Test]
+    [Fact]
     public static void UnixTimestampFunctions_WorkInCandidates()
     {
         foreach (var digits in new[] { "1795782215", "1795782215000", "1795782215000000", "1795782215000000000" })
@@ -194,7 +194,7 @@ internal static class ClauseCandidatesTests
         current.Type("iso() ");
         Assert.True(current.Host.View!.Candidates.Contains("2026-11-27T12:23:35Z"), "引数なしは変換を始めた時刻");
     }
-    [Test]
+    [Fact]
     public static void TypedDate_OffersSlashForms()
     {
         // #294: 打った日付 (10がつ9にち) にも 10/9 の形を候補に出す。いつもの候補 (変換エンジンの結果) は最初のまま。
@@ -241,7 +241,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("10月9日(金)", weekday.Host.Document);
         Assert.True(history.Get("10がつ9にち") is null, "曜日付きも学習しない");
     }
-    [Test]
+    [Fact]
     public static void ElementNames_OfferTheSymbolAndAbridgedAtomicWeight()
     {
         foreach (var (typed, symbol, weight) in new[]
@@ -257,7 +257,7 @@ internal static class ClauseCandidatesTests
             else Assert.True(!candidates.Any(c => c.Contains("AW=", StringComparison.Ordinal)), string.Join(",", candidates));
         }
     }
-    [Test]
+    [Fact]
     public static void Candidates_IncludeHomophonesFromDictionary()
     {
         // 報告: とうてん が 当店 しか出ない。
@@ -277,7 +277,7 @@ internal static class ClauseCandidatesTests
         Assert.True(extra.Lookup("おとこのこ").Contains("男の娘"), "おとこのこ → 男の娘");
         Assert.True(extra.Lookup("しょたこん").Contains("ショタコン"), "しょたこん → ショタコン");
     }
-    [Test]
+    [Fact]
     public static void CandidateDictionary_MergedClausesKeepZenzaiAttribution()
     {
         var candidates = new CandidateDictionary();
@@ -301,7 +301,7 @@ internal static class ClauseCandidatesTests
             Assert.True(view.Notes?[dictionaryIndex] is not CandidateNote.Zenzai, "補助辞書の候補に Zenzai の注記は付けない");
         }
     }
-    [Test]
+    [Fact]
     public static void Loanwords_OfferLatinSpelling()
     {
         // リナックス を変換しても Linux が出なかった
@@ -313,7 +313,7 @@ internal static class ClauseCandidatesTests
         Assert.True(dictionary.Lookup("しゃおみ").Contains("Xiaomi"), "しゃおみ → Xiaomi");
         Assert.True(dictionary.Lookup("でぃすこーど").Contains("Discord"), "ディスコード → Discord");
     }
-    [Test]
+    [Fact]
     public static void DictionaryAdditions_CandidatesAndBrandNames()
     {
         // #1445・#1651: 変換の候補に出す語
@@ -330,7 +330,7 @@ internal static class ClauseCandidatesTests
         Assert.True(Predictor.PredictEnglishNames("えくすぷろーらー").Contains("explorer"), "#1490 えくすぷろーらー");
         Assert.True(Predictor.PredictEnglishNames("さいき").Contains("PSYQUI"), "#1460 さいき");
     }
-    [Test]
+    [Fact]
     public static void EllipsisIsOfferedForTententenReading()
     {
         Assert.True(CandidateDictionary.Load(null).Lookup("てんてんてん").Contains("…"), "てんてんてん → …");
@@ -339,7 +339,7 @@ internal static class ClauseCandidatesTests
         k.Press(VirtualKeys.Space);
         Assert.True(k.Host.View!.Candidates.Contains("…"), string.Join(",", k.Host.View.Candidates));
     }
-    [Test]
+    [Fact]
     public static void NamedSymbolsAreAvailableAsConversionCandidates()
     {
         foreach (var (raw, reading, symbol) in new[] {
@@ -366,7 +366,25 @@ internal static class ClauseCandidatesTests
             Assert.True(k.Host.View!.Candidates.Contains(symbol), raw + ": " + string.Join(",", k.Host.View.Candidates));
         }
     }
-    [Test]
+    [Fact]
+    public static void NamedGreekLettersPreserveKanaCandidates()
+    {
+        foreach (var (keys, kana, uppercase, lowercase) in new[]
+        {
+            ("omega", "おめが", "Ω", "ω"),
+            ("epushiron", "えぷしろん", "Ε", "ε"),
+            ("kaiwo", "かいを", "Χを", "χを"),
+        })
+        {
+            var k = new Keyboard();
+            k.Type(keys + " ");
+            var candidates = k.Host.View!.Candidates.ToList();
+            var kanaIndex = candidates.IndexOf(kana);
+            Assert.True(kanaIndex >= 0 && candidates.IndexOf(uppercase) > kanaIndex && candidates.IndexOf(lowercase) > kanaIndex,
+                keys + ": " + string.Join(", ", candidates));
+        }
+    }
+    [Fact]
     public static void SymbolConversionOffersEllipsisWithoutChangingLiteralPunctuation()
     {
         var k = new Keyboard();
@@ -378,7 +396,7 @@ internal static class ClauseCandidatesTests
         literal.Type("...\n");
         Assert.Equal("...", literal.Host.Document);
     }
-    [Test]
+    [Fact]
     public static void ReportedWords_AreCandidates()
     {
         var candidates = CandidateDictionary.Load(null);
@@ -392,7 +410,7 @@ internal static class ClauseCandidatesTests
         Assert.True(CandidateDictionary.Load(null).Lookup("みかんせい").Contains("蜜柑星"), "みかんせい → 蜜柑星 (#1155)");
         Assert.True(CandidateDictionary.Load(null).Lookup("ぶいすぽ").Contains("ぶいすぽっ！"), "ぶいすぽ → ぶいすぽっ！ (#1286)");
     }
-    [Test]
+    [Fact]
     public static void Symbols_HalfWidthCandidate()
     {
         // 報告: Space を続けて押して、記号も半角で出せるように。
@@ -400,7 +418,7 @@ internal static class ClauseCandidatesTests
         k.Type("( ");
         Assert.True(k.Host.View!.Candidates.Contains("("), "（ の候補に ( がある: " + string.Join(",", k.Host.View.Candidates));
     }
-    [Test]
+    [Fact]
     public static void Candidates_ExpandWithWindowsCandidates()
     {
         var k = new Keyboard(moreCandidates: reading => reading == "かわ" ? ["川", "皮", "河", "革"] : []);
@@ -413,7 +431,7 @@ internal static class ClauseCandidatesTests
         k.Type(" ");
         Assert.Equal("皮", k.Host.View!.Clauses![0], "次の候補");
     }
-    [Test]
+    [Fact]
     public static void ShiftArrows_TurnCandidatePages()
     {
         // macOS 標準の日本語入力と同じく、変換中の Shift+↓ / Shift+↑ で候補の一覧のページを送る
@@ -434,7 +452,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("", k.Host.Document);
     }
 
-    [Test]
+    [Fact]
     public static void CandidatesOnSecondSpace_ShiftDownBeforeListGoesToNextCandidate()
     {
         // 一覧を出す前の Shift+↓ は、PageDown と同じく見ていないページに飛ばずに次の候補にする
@@ -449,7 +467,7 @@ internal static class ClauseCandidatesTests
         k.Key(VirtualKeys.LShift, up: true);
     }
 
-    [Test]
+    [Fact]
     public static void Candidates_GoConvertShowsEngineCandidates()
     {
         // #1015・#1088: go の候補が go ご だけで、語 碁 後 が出ない。go は英単語として見えるので、Space は英字で確定し、変換キーで ご を変換する
@@ -459,14 +477,14 @@ internal static class ClauseCandidatesTests
         Assert.True(k.Host.View!.Candidates.Take(4).SequenceEqual(["ご", "後", "語", "碁"]), string.Join(",", k.Host.View.Candidates));
         Assert.True(k.Host.View.Candidates.Contains("go"), "打ったままの英字も候補に残す: " + string.Join(",", k.Host.View.Candidates));
     }
-    [Test]
+    [Fact]
     public static void HalfWidth_IsKeptAfterConversion()
     {
         Assert.Equal("sだけが", TextChars.NormalizeHalfWidth("ｓだけが", "sだけが"));
         Assert.Equal("2025年", TextChars.NormalizeHalfWidth("２０２５年", "2025ねん"));
         Assert.Equal("ＡＢＣ", TextChars.NormalizeHalfWidth("ＡＢＣ", "えーびーしー"), "読みに英数字が無ければ全角のまま");
     }
-    [Test]
+    [Fact]
     public static void TypedSymbols_StayAfterConversion()
     {
         // #519 #1669: 変換エンジン・Mozc の学習が記号を別の文字にしても、かなと一緒に打った記号は打ったときの文字 (CompositionText.Symbol) のまま
@@ -491,7 +509,7 @@ internal static class ClauseCandidatesTests
             }
         }
     }
-    [Test]
+    [Fact]
     public static void TypedSymbols_LearnedChoiceStaysOnSymbolOnlyInput()
     {
         // 記号だけを変換して選んだ候補 (？ → ⁉) は覚えて、次に記号だけを変換したときに出す (#672)。かなと一緒に打った ？ は ？ のまま (#519)
@@ -511,7 +529,7 @@ internal static class ClauseCandidatesTests
         live.Type("reibunn?");
         Assert.Equal("例文？", live.Showing, "かなと一緒に打った記号は覚えた候補にしない");
     }
-    [Test]
+    [Fact]
     public static void MathWordSymbolFromEngine_IsNotLearned()
     {
         // #293: 3かける4 の × は変換エンジン (Mozc) の候補から選ぶ。選んでも覚えない (覚えると 電話をかける まで × になる)
@@ -523,7 +541,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("×", k.Host.Document);
         Assert.True(history.Get("かける") is null, "記号を選んでも学習しない");
     }
-    [Test]
+    [Fact]
     public static void Ki_OffersOldKanji()
     {
         // #371: き の候補に 気 の旧字体 氣 も出す
@@ -531,7 +549,7 @@ internal static class ClauseCandidatesTests
         k.Type("ki ");
         Assert.True(k.Host.View!.Candidates.Contains("氣"), string.Join(" ", k.Host.View!.Candidates));
     }
-    [Test]
+    [Fact]
     public static void WiWe_OfferOldKana()
     {
         var k = new Keyboard();
@@ -548,7 +566,7 @@ internal static class ClauseCandidatesTests
             Assert.True(k.Host.View?.Candidates.Contains(old) == true, typed + ": " + string.Join(",", k.Host.View?.Candidates ?? []));
         }
     }
-    [Test]
+    [Fact]
     public static void Translations_AreOfferedAfterJapanese()
     {
         // アイデア: 「ふくざつな」を変換したら complex / complicated も候補に。な が付くなら な形容詞 の訳を先に。
@@ -589,7 +607,7 @@ internal static class ClauseCandidatesTests
         k.Press(VirtualKeys.Space);
         k.Key(VirtualKeys.LShift, up: true);
     }
-    [Test]
+    [Fact]
     public static void EnglishWord_KatakanaSpellingIsACandidate()
     {
         // 英語と判定した語の変換の候補に、カタカナ表記を出す。英字が最初の候補のまま (Space では今までどおり英字で確定する)
@@ -609,7 +627,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("export", shift.Host.View!.Candidates[0]);
         Assert.Equal("エクスポート", shift.Host.View.Candidates[^1]);
     }
-    [Test]
+    [Fact]
     public static void EnglishWord_KatakanaSpellingKeepsRomajiCandidatesFirst()
     {
         // ローマ字として読める語 (game → がめ) は、読んだ候補を今までどおり出し、カタカナ表記 (ゲーム) はその後ろ
@@ -619,7 +637,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("game", candidates[0]);
         Assert.True(candidates.IndexOf("がめ") >= 0 && candidates.IndexOf("がめ") < candidates.IndexOf("ゲーム"), string.Join(" ", candidates));
     }
-    [Test]
+    [Fact]
     public static void EnglishWord_ChoosingKatakanaSpellingDoesNotMakeItJapanese()
     {
         // カタカナ表記を選んで確定しても、その英単語を日本語として覚えない (覚えると次から export が えxぽrt になる)
@@ -631,7 +649,7 @@ internal static class ClauseCandidatesTests
         for (var i = 0; i < katakana; i++) k.Press(VirtualKeys.Space);
         k.Type("\n");
         Assert.Equal("エクスポート", k.Host.Output.Single());
-        Assert.Equal(0, languages.Entries().Count);
+        Assert.Empty(languages.Entries());
         k.Type("export\n");
         Assert.Equal("export", k.Host.Output.Last());
 
@@ -643,7 +661,7 @@ internal static class ClauseCandidatesTests
         for (var i = 0; i < index; i++) camera.Press(VirtualKeys.Space);
         camera.Type("\n");
         Assert.Equal("カメラ", camera.Host.Output.Single());
-        Assert.Equal(1, languages.Entries().Count);
+        Assert.Single(languages.Entries());
     }
 
     // わたしは|がくせいです の文節で、先頭の文節の候補の後ろに、読みの短い候補 (私・渡し・輪) を出す変換エンジン
@@ -665,7 +683,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal(text, k.Host.View!.Clauses![0], "候補に出る: " + string.Join(",", k.Host.View.Candidates));
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_ShrinkClauseFurtherDownTheList()
     {
         // macOS 標準の日本語入力と同じく、候補の一覧を下に行くほど文節が短くなり、残りの読みは次の文節になる
@@ -683,7 +701,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal(0, k.Host.View!.SelectedClause, "選んでいる文節は先頭のまま");
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_BackToWholeCandidateRestoresClauses()
     {
         // 短い候補から上に戻ると、文節の区切りも元に戻る (先頭から戻って最後の候補に回ったときも)
@@ -700,7 +718,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("私は学生です", k.Host.Document);
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_CommitAndNumberSelection()
     {
         // 縮めたまま確定すると、残りの文節も確定する
@@ -722,7 +740,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal(1, n.Host.View!.SelectedClause, "残りの文節に進む");
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_MovingAwayKeepsShrunkClause()
     {
         // 縮めてから → で次の文節に移ると、その区切りで決まる。戻っても元の長さには戻らない
@@ -740,7 +758,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("は", k.Host.View!.Clauses![1]);
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_LeftOnFirstClauseKeepsWholeCandidates()
     {
         // 先頭の文節で ← を押しても文節は移らないので、縮めた長さで決めずに全体の候補 (私は) に戻れる
@@ -753,7 +771,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("私は|学生です", ClauseTexts(k));
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_ResizeAfterShrinkKeepsKana()
     {
         // 縮めてから Shift+→ で区切りを動かしても、かなを落とさない (わたし + は → わたしは)
@@ -771,7 +789,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("わたしはがくせいです", k.Host.Document);
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_StillShrinkAfterRefresh()
     {
         // 一覧を開いたあとに変換の答え (Zenzai など) が届き、表示に反映しても、短い候補を選ぶと文節を縮める
@@ -786,7 +804,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("私は学生です", k.Host.Document);
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_CanReturnToWholeAfterRefreshWithSameClauses()
     {
         // 縮めている間に、縮めた区切りと同じ区切りの答えが届いても、読み全体の候補に戻れる
@@ -802,7 +820,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("私は|学生です", ClauseTexts(k));
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_FilledAfterRefreshWhenFirstAskTimedOut()
     {
         // 一覧を開いたときは変換エンジンの答えが間に合わず (空)、あとで届いて反映したら、全体の候補も短い候補も出る
@@ -823,7 +841,7 @@ internal static class ClauseCandidatesTests
         Assert.Equal("私|は|学生です", ClauseTexts(k));
     }
 
-    [Test]
+    [Fact]
     public static void ShorterCandidates_NotUsedWithoutProvider()
     {
         // ShorterCandidates がない (Windows・Linux) ときは今までどおり
