@@ -33,6 +33,8 @@ internal static class CompositionRefresh
             : null;
         var merged = Merge(open, incoming, ConversionStart.InitialClause(env, open.Clauses));
         if (ReferenceEquals(merged, open)) return false;
+        // 届いた答えの対になる記号は初めの文字 (」) なので、引き継いだ選び直し (『) に合わせ直す
+        if (merged is not null && merged.ChosenClauses.Any(c => c.Changed && EngineClauses.IsPairedSymbol(c.Clause))) merged = ClauseCandidates.MatchPairedSymbols(scene.Input, merged, env);
         CompositionLifecycle.Convert(state, scene.Input, merged);
         return true;
     }

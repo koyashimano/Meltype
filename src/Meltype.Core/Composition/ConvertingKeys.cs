@@ -77,7 +77,7 @@ internal static class ConvertingKeys
             case VirtualKeys.F6 or VirtualKeys.F7 or VirtualKeys.F8 or VirtualKeys.F9 or VirtualKeys.F10
                 when env.Settings.FunctionKeysAffectSelectedClause && conversion.Clauses.Count > 1:
                 // 書き換えた文節 (敬語) は、候補で元の文字に戻すか書き換えたまま確定するだけで、形を変えない
-                if (conversion.SelectedClause.Clause is not Clause.Rewritten && ApplyFunctionKeyToClause(conversion, vk) is { } applied) Set(applied);
+                if (conversion.SelectedClause.Clause is not Clause.Rewritten && ApplyFunctionKeyToClause(input, conversion, env, vk) is { } applied) Set(applied);
                 return true;
             case VirtualKeys.Tab when CompositionSpelling.FindMisspelling(input, env) is { } typo:
                 // もしかして: 書き間違いを直して変換し直す。
@@ -93,7 +93,7 @@ internal static class ConvertingKeys
             case VirtualKeys.Escape when env.Settings.EscRevertsSelectedClause && conversion.Clauses.Count > 1 &&
                                          conversion.SelectedClause is { IsEnglish: false } clause && clause.Text != clause.Reading:
                 // 設定「変換中の Esc は選んだ文節だけをかなに戻す」: 選んでいる文節だけをひらがなにして、変換は続ける (issue #670)
-                Set(ChooseForm(conversion, clause.Reading));
+                Set(ChooseForm(input, conversion, env, clause.Reading));
                 return true;
             case VirtualKeys.Back:
             case VirtualKeys.Escape:
@@ -154,15 +154,17 @@ internal static class ConvertingKeys
 
     /// <summary>
     /// 選んでいる文節で、キーで決めた形 text (文節だけの F6〜F10・Esc のかな) を選ぶ。一覧に無い形は、一覧の最後に並べる (<see cref="ClauseEdit.Added"/>)。
-    /// 候補から選んだのと同じく、確定したら学習する。縮めた文節は、その長さで決めてから選ぶ。
+    /// 候補から選んだのと同じく、確定したら学習し、打った対になる記号の文節なら対の相手を合わせる (<see cref="ClauseCandidates.MatchPairedSymbols"/>)。
+    /// 縮めた文節は、その長さで決めてから選ぶ。
     /// </summary>
-    private static Conversion ChooseForm(Conversion conversion, string text)
+    private static Conversion ChooseForm(CompositionInput input, Conversion conversion, CompositionEnv env, string text)
     {
         conversion = ClauseResize.FixClauseLength(conversion);
         var clause = conversion.SelectedClause;
         // 短い読みの候補と同じ文字でも、読み全体の候補として Added に入れる (入れないと短い候補を選んだことになる)
         var added = clause.Candidates.Contains(text) && clause.LengthOf(text) == clause.Reading.Length ? clause.Edit.Added : clause.Edit.Added.Add(text);
-        return conversion.WithEdit(clause.Clause, clause.Edit with { Choice = text, Changed = true, Added = added });
+        conversion = conversion.WithEdit(clause.Clause, clause.Edit with { Choice = text, Changed = true, Added = added });
+        return EngineClauses.IsPairedSymbol(clause.Clause) ? ClauseCandidates.MatchPairedSymbols(input, conversion, env) : conversion;
     }
 
     /// <summary>
@@ -170,7 +172,7 @@ internal static class ConvertingKeys
     /// 英語の文節は、打った英字 (Reading) を英数に、ローマ字として読んだかな (Kana) をかなにする。
     /// 打った英字や読みが分からない文節 (かな入力、1 音の途中で区切れた文節) では、文全体に効かせずに何もしない (null)。issue #678
     /// </summary>
-    internal static Conversion? ApplyFunctionKeyToClause(Conversion conversion, int vk)
+    internal static Conversion? ApplyFunctionKeyToClause(CompositionInput input, Conversion conversion, CompositionEnv env, int vk)
     {
         var clause = conversion.SelectedClause.Clause;
         var reading = clause.IsEnglish ? clause.Kana : clause.Reading;
@@ -183,6 +185,6 @@ internal static class ConvertingKeys
             VirtualKeys.F9 => raw is null ? null : CompositionText.ToFullWidth(raw),
             _ => raw,
         };
-        return text is null ? null : ChooseForm(conversion, text);
+        return text is null ? null : ChooseForm(input, conversion, env, text);
     }
 }

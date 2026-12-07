@@ -22,7 +22,14 @@ internal enum SpanKind
     Symbol,
 }
 
-internal readonly record struct TextSpan(SpanKind Kind, string Text);
+internal readonly record struct TextSpan(SpanKind Kind, string Text)
+{
+    /// <summary>
+    /// 打った対になる記号の文節で選び直した文字 (<see cref="ComposedText.ChosenSymbol"/>) なら、その打った記号。ほかは \0。
+    /// 選んだ文字は打った記号と違う種類のことがある ([ の文節の （) ので、組は打った記号で決める (<see cref="PairedSymbols.Apply"/>)。
+    /// </summary>
+    public char Typed { get; init; }
+}
 
 /// <summary>
 /// 変換ボックスの表示と確定の文字を、区間の種類の並びのまま持つ。文字列にするのは <see cref="NotationRules.Write"/> だけ (設定の句読点を当てる)。
@@ -84,6 +91,11 @@ internal sealed class ComposedText
     /// 読みのままの文字なら読みの 、。 を句読点の区間にし、変換した文字の 、。 (モーニング娘。・顔文字) は語の文字のままにする。
     /// </summary>
     public static ComposedText Converted(string reading, string text) => text == reading ? Kana(text) : Of(SpanKind.Japanese, text);
+
+    /// <summary>打った対になる記号 typed の文節で選び直した文字 text (「 の文節の 『)。<see cref="NotationRules.Show"/> が、組の相手を選んだ文字と組になる文字 (『 なら 』) にする。
+    /// 2 文字以上の候補 (「」) は、文字ごとに打った記号を読み替える (すべての文字を打った記号にすると、組と入れ子の数え方が崩れる)。</summary>
+    public static ComposedText ChosenSymbol(char typed, string text) =>
+        text.Length == 1 ? new([new TextSpan(SpanKind.Japanese, text) { Typed = typed }]) : Of(SpanKind.Japanese, text);
 
     /// <summary>読みの句読点か (読みでは設定によらず 、。)。</summary>
     public static bool IsMark(char c) => c is '、' or '。';

@@ -198,7 +198,8 @@ internal static class EngineClauses
         bool Decides(Clause c) => chosen?.Invoke(c) is null && c is Clause.Japanese && (IsPairedSymbol(c) || IsTypedSymbols(c));
         if (!clauses.Any(Decides)) return [.. clauses];
         var state = CompositionText.Read(input.Text, env);
-        var parts = clauses.Select(c => !Decides(c) ? ClauseText.Candidate(c, chosen?.Invoke(c) ?? c.First)
+        var parts = clauses.Select(c => chosen?.Invoke(c) is { } text ? (IsPairedSymbol(c) ? ComposedText.ChosenSymbol(c.Reading[0], text) : ClauseText.Candidate(c, text))
+            : !Decides(c) ? ClauseText.Candidate(c, c.First)
             : IsPairedSymbol(c) ? ComposedText.Reading(c.Reading) : ComposedText.Converted(c.Reading, c.Reading)).ToList();
         var shown = NotationRules.Show(ComposedText.Concat(parts), CompositionText.TypedForNotation(state), CompositionText.Symbols(state)).Text;
         // 文節ごとに切り分けるので、表記の規則は文字の数を変えない

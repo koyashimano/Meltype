@@ -102,6 +102,79 @@ public static class NotationTypingTests
         }
     }
     [Fact]
+    public static void PairedSymbols_ChoosingAnotherBracketChangesThePartner()
+    {
+        // 変換エンジン (Mozc) は、記号の文節にほかの組の括弧 (『 【 〈) と、ほかの系統の括弧 ([ の文節の （) も候補に出す。
+        // どれを選んでも、対の相手は選んだ括弧と組になる括弧にする (『日本語」 にしない)。
+        static IReadOnlyList<string> Engine(string reading) => reading switch
+        {
+            "[" => ["『", "【", "〈", "（"],
+            "]" => ["』"],
+            "(" => ["「"],
+            "\"" => ["‘", "″"],
+            "'" => ["❛"],
+            _ => [],
+        };
+        // choices は、選ぶ文節の位置 (先頭から) と選ぶ候補の並び
+        foreach (var (typed, choices, committed) in new (string, (int Clause, string Choice)[], string)[]
+                 {
+                     ("[nihongo]", [(0, "『")], "『日本語』"),
+                     ("[nihongo]", [(0, "【")], "【日本語】"),
+                     ("[nihongo]", [(0, "〈")], "〈日本語〉"),
+                     ("[nihongo]", [(0, "（")], "（日本語）"),
+                     ("(nihongo)", [(0, "「")], "「日本語」"),
+                     ("\"nihongo\"", [(0, "‘")], "‘日本語’"),
+                     ("'nihongo'", [(0, "❛")], "❛日本語❜"),
+                     // 閉じの方で選んでも、開きを合わせる (← で開きの文節を通って一覧を開いた後でも)
+                     ("[nihongo]", [(2, "』")], "『日本語』"),
+                     // 元の括弧を選び直したら、相手も元に戻す
+                     ("[nihongo]", [(0, "『"), (0, "「")], "「日本語」"),
+                     // 相手の文節も選び直していたら、相手は選んだ文字のまま
+                     ("[nihongo]", [(0, "『"), (2, "」")], "『日本語」"),
+                     // 組は打った記号の入れ子で決める (内側の [ は内側の ]。後ろの括弧がほかの種類でも、( は ) と組)
+                     ("[ni[hon]go]", [(2, "『")], "「に『ほん』ご」"),
+                     ("[ni[hon]go]", [(2, "（")], "「に（ほん）ご」"),
+                     ("(nihon)[kyou]", [(0, "「")], "「にほん」「今日」"),
+                     // 組の決まらない記号を選んだら、相手は選び直す前の文字のまま (英語のそばの " は半角)
+                     ("\"nihongo\"", [(0, "″")], "″日本語”"),
+                     ("nihon\"Go\"desu", [(3, "″")], "にほん\"Go″です"),
+                 })
+        {
+            var k = new Keyboard(moreCandidates: Engine);
+            k.Type(typed + " ");
+            foreach (var (clause, choice) in choices)
+            {
+                for (var i = 0; i < 10; i++) k.Press(VirtualKeys.Left);
+                for (var i = 0; i < clause; i++) k.Press(VirtualKeys.Right);
+                var candidates = k.Host.View!.Candidates.ToList();
+                Assert.True(candidates.Contains(choice), $"{typed}: {string.Join("|", k.Host.View.Clauses!)} {k.Host.View.SelectedClause}: {string.Join(" ", candidates)}");
+                k.SelectCandidate(candidates.IndexOf(choice));
+            }
+            AssertPairKept(k, committed, typed);
+        }
+        // 文節のみの Esc (打った記号に戻す)・F9 (全角) で記号の文節を変えても、相手を合わせる
+        var esc = new Keyboard { EscRevertsSelectedClause = true };
+        esc.Type("[nihongo] ");
+        esc.Press(VirtualKeys.Left);
+        esc.Press(VirtualKeys.Escape);
+        AssertPairKept(esc, "[日本語]", "Esc");
+        var f9 = new Keyboard { FunctionKeysAffectSelectedClause = true };
+        f9.Type("[nihongo] ");
+        f9.Press(VirtualKeys.Left);
+        f9.Press(VirtualKeys.F9);
+        AssertPairKept(f9, "［日本語］", "F9");
+    }
+
+    /// <summary>変換中の表示が expected で、変換エンジンの答えが後から届いても相手を初めの文字に戻さず、確定しても同じか。</summary>
+    private static void AssertPairKept(Keyboard k, string expected, string message)
+    {
+        Assert.Equal(expected, k.Host.View!.Text, message);
+        k.RefreshConversion();
+        Assert.Equal(expected, k.Host.View!.Text, $"{message}: 届いた答え");
+        k.Press(VirtualKeys.Return);
+        Assert.Equal(expected, k.Host.Document, $"{message}: 確定");
+    }
+    [Fact]
     public static void RepeatedPeriods_OfferOneJapaneseStopPerKey()
     {
         // #2698: 続けた , も打ったまま入り (,,,, が .... になっていた)、打った数の読点を候補に出す

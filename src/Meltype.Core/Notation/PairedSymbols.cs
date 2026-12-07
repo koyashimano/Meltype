@@ -49,10 +49,20 @@ internal static class PairedSymbols
     {
         if (!text.Spans.Any(s => s.Kind == SpanKind.Symbol)) return text;
         var chars = new List<(char C, SpanKind Kind)>();
-        foreach (var span in text.Spans) foreach (var c in span.Text) chars.Add((c, span.Kind));
+        // 文字ごとの打った記号 (打った記号の文字と、その文節で選び直した文字。ほかは文字から読み替える: TypedOf)
+        var typedSymbols = new List<char>();
+        foreach (var span in text.Spans)
+        {
+            foreach (var c in span.Text)
+            {
+                chars.Add((c, span.Kind));
+                // 組になる文字のない記号 (″) を選んだら、打った記号の組にしない (相手は選び直す前の文字のまま: 英語のそばの " は半角)
+                typedSymbols.Add(span.Kind == SpanKind.Symbol ? c : span.Typed != '\0' && Partner(c, close: true) is not null ? span.Typed : TypedOf(c));
+            }
+        }
         var forms = new char?[chars.Count];
         var half = new bool[chars.Count];
-        if (typed.Length > 0) Decide(chars, forms, half, style);
+        if (typed.Length > 0) Decide(chars, typedSymbols, forms, half, style);
         var result = new List<ComposedText>();
         for (var i = 0; i < chars.Count; i++)
         {
@@ -71,9 +81,8 @@ internal static class PairedSymbols
         return Merge(ComposedText.Concat(result));
     }
 
-    private static void Decide(List<(char C, SpanKind Kind)> chars, char?[] forms, bool[] half, SymbolStyle style)
+    private static void Decide(List<(char C, SpanKind Kind)> chars, List<char> typed, char?[] forms, bool[] half, SymbolStyle style)
     {
-        var typed = chars.Select(c => c.Kind == SpanKind.Symbol ? c.C : TypedOf(c.C)).ToList();
         foreach (var (open, close) in Pairs(typed))
         {
             if (MatchPartner(chars, forms, open, close)) continue;
@@ -168,10 +177,17 @@ internal static class PairedSymbols
         _ => Array.FindIndex(JapanesePairs, p => p.Open == c || p.Close == c) is >= 0 and var at ? JapanesePairs[at].Typed : '\0',
     };
 
-    /// <summary>日本語の中の形の、開きと閉じの組と、その組の打った記号。</summary>
+    /// <summary>
+    /// 日本語の中の記号の、開きと閉じの組と、その組の打った記号。
+    /// 打った記号が \0 の組は、Mozc が打った記号の文節 ([ ( " ') の候補に出す括弧と引用符 (「 の文節の 『 【 〈)。選び直した文字の相手を決めるためにのみ使う。
+    /// TypedOf で打った記号に読み替えると、z[ で打った 『 や変換エンジンの答えの中の 『 も打った ] と組になり、選び直していない入力の表記も変わるため。
+    /// 括弧の組は Composition の BracketCandidates (括弧のみの入力の候補) にもある。Notation からは参照できないので、別に持つ。
+    /// </summary>
     private static readonly (char Open, char Close, char Typed)[] JapanesePairs =
     [
         ('「', '」', '['), ('｢', '｣', '['), ('［', '］', '['), ('（', '）', '('), ('｛', '｝', '{'), ('”', '”', '"'), ('“', '”', '"'), ('〝', '〟', '"'), ('’', '’', '\''), ('‘', '’', '\''),
+        ('『', '』', '\0'), ('【', '】', '\0'), ('〔', '〕', '\0'), ('〈', '〉', '\0'), ('《', '》', '\0'), ('〚', '〛', '\0'), ('〘', '〙', '\0'),
+        ('«', '»', '\0'), ('‹', '›', '\0'), ('⁽', '⁾', '\0'), ('₍', '₎', '\0'), ('❝', '❞', '\0'), ('❛', '❜', '\0'),
     ];
 
     /// <summary>組の片方の形 c に合わせた、もう片方の形 (close なら閉じの形)。合わせる形が無ければ null (打った記号の既定の形にする)。</summary>

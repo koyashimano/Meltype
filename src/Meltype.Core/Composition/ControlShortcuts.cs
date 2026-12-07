@@ -44,7 +44,7 @@ internal static class ControlShortcuts
             if (converting is { Conversion.Clauses.Count: > 1 } && mac is VirtualKeys.F6 or VirtualKeys.F7 or VirtualKeys.F9 or HalfWidthAsTyped)
             {
                 // 書き換えた文節 (敬語) は、F6〜F10 と同じく形を変えない
-                if (converting.Conversion.SelectedClause.Clause is not Clause.Rewritten && ConvertingKeys.ApplyFunctionKeyToClause(converting.Conversion, mac == HalfWidthAsTyped ? VirtualKeys.F10 : mac) is { } applied) CompositionLifecycle.Update(state, converting, applied);
+                if (converting.Conversion.SelectedClause.Clause is not Clause.Rewritten && ConvertingKeys.ApplyFunctionKeyToClause(converting.Input, converting.Conversion, env, mac == HalfWidthAsTyped ? VirtualKeys.F10 : mac) is { } applied) CompositionLifecycle.Update(state, converting, applied);
                 return null;
             }
             // Control + ; は F10 と違い、続けて押しても大文字・小文字を切り替えず、打ったままの半角英数にする。

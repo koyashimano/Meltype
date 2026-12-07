@@ -112,7 +112,10 @@ internal static class ClauseCandidates
         return clause with { Built = [.. clause.Built, .. added] };
     }
 
-    internal static Clause Prefer(Clause clause, string text) => clause with { Built = [text, .. clause.Built.Where(c => c != text)] };
+    internal static Clause Prefer(Clause clause, string text) => clause with { Built = MoveToFront(clause.Built, text) };
+
+    /// <summary>candidates の text を先頭にした並び。</summary>
+    private static List<string> MoveToFront(IReadOnlyList<string> candidates, string text) => [text, .. candidates.Where(c => c != text)];
 
     /// <summary>
     /// 日本語の文節に候補を足す (Space で変換を始めたとき。ライブ変換の表示は最初の候補だけを使うので足さない)。
@@ -234,7 +237,8 @@ internal static class ClauseCandidates
 
     /// <summary>
     /// 選んでいる文節で text を選び直す (確定したら学習する)。打った対になる記号の文節なら、選び直していない対の相手を同じ形にする
-    /// (" を半角にしたら閉じの ” も "、″ のような組の決まらない形なら相手は初めの形: <see cref="NotationRules.Show"/>)。
+    /// (" を半角にしたら閉じの ” も "、「 の文節で 『 にしたら閉じの 」 も 』、″ のような組の決まらない記号なら相手は選び直す前の文字: <see cref="NotationRules.Show"/>)。
+    /// 相手の文節も選び直していたら、相手は選んだ文字のまま (開きで 『 を選んでから閉じで 」 を選ぶと 『…」)。
     /// 文節は text の読みの長さに合わせる (<see cref="ClauseResize.WithClauseLength"/>)。
     /// </summary>
     internal static Conversion Choose(CompositionInput input, Conversion conversion, CompositionEnv env, string text)
@@ -246,12 +250,26 @@ internal static class ClauseCandidates
         var clause = conversion.SelectedClause.Clause;
         // Added も、縮めた文節と縮める前の文節の間で引き継ぐ (候補の一覧を同じにする)
         conversion = conversion.WithEdit(clause, chosen.Edit with { Choice = text, Changed = true });
-        if (!EngineClauses.IsPairedSymbol(clause)) return conversion;
+        return EngineClauses.IsPairedSymbol(clause) ? MatchPairedSymbols(input, conversion, env) : conversion;
+    }
+
+    /// <summary>
+    /// 打った対になる記号の文節で選び直した文字に、選び直していない対の相手を合わせる (<see cref="EngineClauses.WithSymbolWidths"/>)。
+    /// </summary>
+    internal static Conversion MatchPairedSymbols(CompositionInput input, Conversion conversion, CompositionEnv env)
+    {
         var edits = conversion.Edits;
         var clauses = conversion.Clauses;
         var decided = EngineClauses.WithSymbolWidths(input, env, clauses, c => edits.Of(c).Choice);
         for (var i = 0; i < clauses.Count; i++)
-            if (!ReferenceEquals(decided[i], clauses[i])) conversion = conversion.Replace(clauses[i], decided[i]);
+        {
+            var clause = decided[i];
+            if (ReferenceEquals(clause, clauses[i])) continue;
+            conversion = conversion.Replace(clauses[i], clause);
+            // 一覧を開いたことのある文節は一覧の先頭を見せるので、一覧の先頭も相手に合わせた文字にする
+            if (conversion.Expansions.TryGetValue(clause, out var expansion))
+                conversion = conversion with { Expansions = conversion.Expansions.SetItem(clause, expansion with { Candidates = MoveToFront(expansion.Candidates, clause.First) }) };
+        }
         return conversion;
     }
 
