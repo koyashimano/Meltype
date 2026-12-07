@@ -29,11 +29,20 @@ internal static class CompositionCommit
         var done = committed.ChosenClauses;
         var rest = all.Skip(conversion.Selected + 1).ToList();
         LearnClauses(state, scene.Input, done, env);
-        // 確定のログ (CommitText が今の場面から書く) に、確定する文節だけを出す
-        CompositionLifecycle.Update(state, scene, committed);
-        CommitText(state, env, ClauseText.Composed(done), done.All(c => c.IsEnglish), "", chosen: true);
-        var input = CompositionLifecycle.Begin(state, env, scene.Input.Private, scene.Input.Reconversion);
-        var text = input.Text;
+        // 確定のログ (今の場面から書く) に、確定する文節だけを出す
+        var partial = CompositionLifecycle.Update(state, scene, committed);
+        if (scene.Input.Reconversion is not null)
+        {
+            // 残りの文節は、置き換えた文字の後ろに続く通常の未確定入力になる。置き換えた文字を、残りの文節を確定するときの直前の自分の確定として覚える
+            CommitReplacingSelection(state, partial, env, ClauseText.Composed(done), "選択していた文字の再変換", noteCommit: true);
+        }
+        else
+        {
+            CommitText(state, env, ClauseText.Composed(done), done.All(c => c.IsEnglish), "", chosen: true);
+        }
+        var input = CompositionLifecycle.Begin(state, env, scene.Input.Private);
+        // 英字を主に入力する設定でも、日本語の文節を含む変換から戻した読みはかなとして扱う
+        var text = rest.All(c => c.IsEnglish) ? input.Text : input.Text with { Mode = DisplayMode.Auto };
         // 残す文節に案の文節があれば、英日の区切りが決まっていないので、残りをすべて打った英字で打ち直して判定し直す。
         // 読みのかなで残すと英語の部分 (bot) も かな になる。案の文節のみを打ち直すと、打ちかけの子音 (pen の n) の後ろに続けた読みが、子音の前に入る
         if (rest.Any(c => c.Clause is Clause.Whole) && rest.All(c => c.IsEnglish || c.Raw is not null))
@@ -98,14 +107,10 @@ internal static class CompositionCommit
         var chosen = clauses is not null ? chosenAlternative || clauses.Any(c => c.Changed) : input.Text.Mode != DisplayMode.Auto;
         if (input.Reconversion is not null)
         {
-            // 入れた文字は、アプリが選択していた文字と置き換える。
             rules.Add("選択していた文字の再変換");
-            LogCommit(scene, env, text.Text + suffix, string.Join("、", rules));
             // 学習の文脈は確定する前のキャレットの前 (確定した文字を入れる前)
             if (clauses is not null) LearnClauses(state, input, clauses, env);
-            CompositionOutput.Commit(state, env, text + ComposedText.English(suffix));
-            CompositionLifecycle.ResetContext(state);
-            CompositionLifecycle.Finish(state);
+            CommitReplacingSelection(state, scene, env, text + ComposedText.English(suffix), string.Join("、", rules));
             return;
         }
         CompositionSpelling.RecordCorrection(scene, env, text.Text, suffix);
@@ -120,6 +125,17 @@ internal static class CompositionCommit
         if (clauses is null ? !HasEnglishSegment(input.Text, env) : clauses.All(CompositionLearning.Learnable))
             RememberPhrase(state, input, env, clauses is not null ? string.Concat(clauses.Select(c => c.IsEnglish ? "" : c.Reading)) : CompositionText.AllKana(CompositionText.Read(input.Text, env), env, final: true), NotationRules.Write(text, env.Settings.Punctuation), english);
         CommitText(state, env, text + ComposedText.English(suffix), english, CompositionText.Raw(CompositionText.Read(input.Text, env)), chosen, preserveText, string.Join("、", rules));
+    }
+
+    /// <summary>再変換の確定: 入れた文字は、アプリが選択していた文字と置き換える。</summary>
+    private static void CommitReplacingSelection(CompositionState state, CompositionScene.WithInput scene, CompositionEnv env, ComposedText text, string rule, bool noteCommit = false)
+    {
+        LogCommit(scene, env, text.Text, rule);
+        CompositionLifecycle.ResetContext(state);
+        // NoteCommit は CompositionOutput.Commit の前に呼ぶ (後に呼ぶと env.Output.Commits に入った text が Before に含まれ 2 重に記録される)
+        if (noteCommit) CompositionContext.NoteCommit(state, env, 0, text);
+        CompositionOutput.Commit(state, env, text);
+        CompositionLifecycle.Finish(state);
     }
 
     /// <summary>
