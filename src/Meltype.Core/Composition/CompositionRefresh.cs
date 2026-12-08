@@ -28,7 +28,7 @@ internal static class CompositionRefresh
         var open = scene.Conversion;
         if (open.Edits.Resized || scene.Input.Reconversion is not null || open.ChosenClauses.Any(c => c is { Clause: Clause.Whole, Changed: true })) return false;
         // 2 回目の Space で出した一覧 (CandidatesOnSecondSpace) は、答えが届いても出したまま
-        var incoming = ConversionStart.BuildConversion(scene.Input, env.WithoutWaiting(), open.StartedBy, open.PreferJapanese) is { } built
+        var incoming = ConversionStart.BuildConversion(scene.Input, env.WithoutWaiting(), open.StartedBy, open.PreferJapanese, state.Direct) is { } built
             ? built with { CandidatesShown = open.CandidatesShown }
             : null;
         var merged = Merge(open, incoming, ConversionStart.InitialClause(env, open.Clauses));

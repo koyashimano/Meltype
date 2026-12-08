@@ -15,7 +15,7 @@ namespace Meltype.Composition;
 internal static class ConversionStart
 {
     internal static bool HasRegisteredReading(CompositionTextState text, CompositionEnv env) =>
-        !text.KanaInput && text.Mode == DisplayMode.Auto && CompositionText.Raw(CompositionText.Read(text, env)) is { Length: >= 2 } raw && raw.All(char.IsAsciiLetter) &&
+        !text.Options.KanaInput && text.Mode == DisplayMode.Auto && CompositionText.Raw(CompositionText.Read(text, env)) is { Length: >= 2 } raw && raw.All(char.IsAsciiLetter) &&
         (env.Services.UserDictionary?.Lookup(raw.ToLowerInvariant()) is { Count: > 0 } ||
          env.Settings.ConsonantAbbreviations && env.Services.Candidates?.Lookup(raw.ToLowerInvariant()) is { Count: > 0 });
 
@@ -84,14 +84,14 @@ internal static class ConversionStart
     /// F6〜F8 でかなにして見せているときは、打った英字をすべてローマ字として読んで変換する。
     /// </summary>
     internal static CompositionScene.Converting? StartConversion(CompositionState state, CompositionInput input, CompositionEnv env, ConversionTrigger trigger = ConversionTrigger.Other, bool preferJapanese = false)
-        => CompositionLifecycle.Convert(state, input, BuildConversion(input, env, trigger, preferJapanese));
+        => CompositionLifecycle.Convert(state, input, BuildConversion(input, env, trigger, preferJapanese, state.Direct));
 
-    /// <summary>今開いている変換を変えずに、新しい文節と候補を組み立てる。背景の結果は、採用を決めてから置き換える。</summary>
-    internal static Conversion? BuildConversion(CompositionInput input, CompositionEnv env, ConversionTrigger trigger, bool preferJapanese)
+    /// <summary>今開いている変換を変えずに、新しい文節と候補を組み立てる。背景の結果は、採用を決めてから置き換える。direct は英数 (<see cref="CompositionState.Direct"/>) か。</summary>
+    internal static Conversion? BuildConversion(CompositionInput input, CompositionEnv env, ConversionTrigger trigger, bool preferJapanese, bool direct)
     {
         var asKana = input.Text.Mode is DisplayMode.Hiragana or DisplayMode.Katakana or DisplayMode.HalfWidthKatakana;
         var segments = asKana ? CompositionText.AllJapaneseSegments(CompositionText.Read(input.Text, env), env) : CompositionText.ConversionSegments(CompositionText.Read(input.Text, env), env);
-        var utility = Utilities(input, env, segments);
+        var utility = Utilities(input, env, segments, direct);
         if (utility is { Placement: UtilityPlacement.Replace })
         {
             var fixedClause = new Clause.Fixed(utility.Reading ?? CompositionText.Raw(CompositionText.Read(input.Text, env)), utility.Reading is null, [.. utility.Candidates])
@@ -125,7 +125,7 @@ internal static class ConversionStart
         var alternatives = utility is null && !asKana ? CompositionText.ConversionSegmentAlternatives(CompositionText.Read(input.Text, env), env, MaxSegmentationAlternatives) : [segments];
         var clauses = EngineClauses.BuildClauses(input, env, alternatives[0], preferJapanese, ZenzaiUse.Prefer);
         if (clauses.Count == 0) return null;
-        if (alternatives.Count > 1) clauses = WithAlternativesClause([clauses, .. OtherAlternatives(input, env, alternatives, preferJapanese)]);
+        if (alternatives.Count > 1) clauses = WithAlternativesClause([clauses, .. OtherAlternatives(input, env, alternatives, preferJapanese)], input.Text.Options.Symbols);
         if (utility is not null) clauses = [WithUtility(input, env, clauses, utility, segments[0].Kana)];
         // 変換したあとに続けて打っていたら、前に選んでいた候補を同じ読みの文節で使う。
         // 1 つのまとまりの文節 (Clause.Rewritten など) は候補の順 (末尾が元の文字) を変えずに選択だけ戻す
@@ -141,12 +141,12 @@ internal static class ConversionStart
 
     /// <summary>変換を始めたときに選ぶ文節。</summary>
     /// <summary>
-    /// 変換を始めたときに選ぶ文節。打った対になる記号だけの文節 ("kyou" の ") と保護区間 ("@user" の @user。打ったままの 1 つしか候補が無い) は飛ばす
+    /// 変換を始めたときに選ぶ文節。打った記号だけの文節 ("kyou" の "・kyou! の !) と保護区間 ("@user" の @user。打ったままの 1 つしか候補が無い) は飛ばす
     /// (選び直したいのはたいてい中の語)。
     /// </summary>
     internal static int InitialClause(CompositionEnv env, IReadOnlyList<Clause> clauses)
     {
-        var words = Enumerable.Range(0, clauses.Count).Where(i => !EngineClauses.IsPairedSymbol(clauses[i]) && clauses[i] is not Clause.English { Built: [_] }).ToList();
+        var words = Enumerable.Range(0, clauses.Count).Where(i => !EngineClauses.IsSymbols(clauses[i]) && clauses[i] is not Clause.English { Built: [_] }).ToList();
         if (words.Count == 0) return env.Settings.ConversionStartsAtLastClause ? clauses.Count - 1 : 0;
         return env.Settings.ConversionStartsAtLastClause ? words[^1] : words[0];
     }
@@ -164,10 +164,10 @@ internal static class ConversionStart
     /// 前後の、どの案でも同じ打鍵を同じ読みの文節にした部分は、いちばん良い案の文節のまま残す。案のない部分を、案を選ばずに文節ごとに選び直せるようにするため。
     /// 案によって違う部分の文がすべて同じなら、いちばん良い案の文節。
     /// </summary>
-    private static List<Clause> WithAlternativesClause(List<List<Clause>> alternatives)
+    private static List<Clause> WithAlternativesClause(List<List<Clause>> alternatives, SymbolStyle symbols)
     {
         var best = alternatives[0];
-        var (head, tail) = SharedEnds(alternatives);
+        var (head, tail) = SharedEnds(alternatives, symbols);
         var texts = new Dictionary<string, IReadOnlyList<Clause>>(StringComparer.Ordinal);
         foreach (var clauses in alternatives)
         {
@@ -188,7 +188,7 @@ internal static class ConversionStart
     /// 文字はいちばん良い案のみ Zenzai に頼むので、案どうしで違うことがある。比べない。
     /// 打った記号は、案の中の文字で表記が決まる (<see cref="EngineClauses.WithSymbolWidths"/>) ので、最初の候補も比べる。案の文節の外に残すと、案を選び直しても表記が変わらない。
     /// </summary>
-    private static (int Head, int Tail) SharedEnds(List<List<Clause>> alternatives)
+    private static (int Head, int Tail) SharedEnds(List<List<Clause>> alternatives, SymbolStyle symbols)
     {
         var shortest = alternatives.Min(c => c.Count);
         bool Same(Func<List<Clause>, Clause> pick)
@@ -196,7 +196,7 @@ internal static class ConversionStart
             var first = pick(alternatives[0]);
             return TypedKeys(first) is { } keys &&
                 alternatives.All(c => pick(c) is var clause && clause.IsEnglish == first.IsEnglish && clause.Reading == first.Reading && TypedKeys(clause) == keys &&
-                    (!(EngineClauses.IsPairedSymbol(first) || EngineClauses.IsTypedSymbols(first)) || clause.First == first.First));
+                    (!(EngineClauses.IsPairedSymbol(first) || EngineClauses.IsTypedSymbols(first, symbols)) || clause.First == first.First));
         }
         var head = 0;
         while (head < shortest - 1 && Same(c => c[head])) head++;
@@ -270,11 +270,11 @@ internal static class ConversionStart
         clause.Clause is Clause.Whole whole && SelectedAlternative(whole, clause) is { } selected ? string.Concat(selected.Select(c => c.Reading)) : clause.Reading;
 
     /// <summary>入力の全体に一致したユーティリティ変換の候補。一致しなければ null。</summary>
-    private static UtilityCandidates? Utilities(CompositionInput input, CompositionEnv env, IReadOnlyList<CompositionSegment> segments)
+    private static UtilityCandidates? Utilities(CompositionInput input, CompositionEnv env, IReadOnlyList<CompositionSegment> segments, bool direct)
     {
         var reading = segments is [{ IsEnglish: false, Kana.Length: > 0 } only] ? only.Kana : null;
         var context = new UtilityContext(env.Settings, env.Services.Now(), env.Clipboard, env.NowPlaying, env.Services.GitHubTitles(), env.OtherTipVersion, env.Context().PrecedingText);
-        return UtilityConversions.Convert(new UtilityInput(CompositionText.Read(input.Text, env), reading, input.Direct, context));
+        return UtilityConversions.Convert(new UtilityInput(CompositionText.Read(input.Text, env), reading, direct, context));
     }
 
     /// <summary>
