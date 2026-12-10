@@ -21,12 +21,6 @@ internal sealed record CompositionServices
     public ConversionHistory? History { get; init; }
 
     /// <summary>
-    /// 読みに対する変換エンジンの候補の一覧 (読み, 答えを待ってよい時刻 <see cref="Engine.ConversionRequest.Deadline"/>)。時間がかかることがあるので、
-    /// 候補を切り替え始めたときだけ呼ぶ。null なら補助辞書の候補だけ。
-    /// </summary>
-    public Func<string, long, IReadOnlyList<string>>? MoreCandidates { get; init; }
-
-    /// <summary>
     /// 読みの先頭の一部のみを変換した候補 (わたしは → 私・渡し・輪) と、その読みの文字数 (読み, 答えを待ってよい時刻)。読みの長い順 (なければ null)。
     /// 文節の候補の一覧で全体の候補の後ろに出し、選ぶと文節をその長さに縮めて、残りの読みを次の文節にする (macOS 標準の日本語入力と同じ)。
     /// </summary>
@@ -66,7 +60,7 @@ internal sealed record CompositionServices
 
     /// <summary>
     /// ライブ変換で、変換エンジンの答えを 1 回の入力で待つ上限 (ms)。Space などで待つ時間 (InputBudgetMs) 以下にする。
-    /// 0 (デフォルト) なら待たずにかなで出し、答えが届いたら差し替える。待つと、打つたびに かな → 漢字 と切り替わってちらつかない (Mac 版)。
+    /// 0 (デフォルト) なら待たず、答えの届いていない読みはかなで出して、答えが届いたら差し替える。待つと、打つたびに かな → 漢字 と切り替わってちらつかない (Mac 版)。
     /// </summary>
     public int LiveConversionWaitMs { get; init; }
 

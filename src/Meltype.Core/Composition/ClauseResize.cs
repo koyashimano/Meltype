@@ -161,11 +161,14 @@ internal static class ClauseResize
     /// 文脈は、変換ボックスの中でその文節より前に見えている文字まで。
     /// 候補の一覧は文節を選んだときに新しい読みで取り直し、打った英字は RestoreRaw が取り直す。
     /// </summary>
-    /// <param name="quick">Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。打った英字は呼び出し元 (WithClauseLength) が入れる。</param>
+    /// <param name="quick">
+    /// Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。<see cref="ConversionUse.Standalone"/> で頼み、変換サービスが Mozc のみで変換する。
+    /// 打った英字は呼び出し元 (WithClauseLength) が入れる。
+    /// </param>
     private static Clause Reconvert(CompositionInput input, List<Clause> clauses, Conversion conversion, CompositionEnv env, int index, string reading, bool quick = false)
     {
         var before = quick ? null : EngineClauses.SegmentBefore(env, string.Concat(clauses.Take(index).Select(c => conversion.Chosen(c).Text)));
-        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, before, quick ? ZenzaiUse.MozcOnly : ZenzaiUse.Prefer);
+        var (converted, zenzai) = EngineClauses.ConvertWithAttribution(env, reading, before, quick ? ConversionUse.Standalone : ConversionUse.Sentence);
         Clause clause = new Clause.Japanese(reading, ClauseCandidates.CandidateList(env, reading, inContext: null, standalone: converted))
         {
             EngineAnswer = converted,

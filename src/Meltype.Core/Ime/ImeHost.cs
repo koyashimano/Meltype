@@ -5,7 +5,6 @@ using System.Text.Json;
 using Meltype.Composition;
 using Meltype.Config;
 using Meltype.Dictionary;
-using Meltype.Engine;
 
 namespace Meltype.Ime;
 
@@ -65,7 +64,7 @@ public sealed class ImeHost
                 {
                     CandidatesOnSecondSpace = () => true,
                     LiveConversionWaitMs = MacLiveConversionWaitMs,
-                    ShorterCandidates = parts.Converter is HybridConverter hybrid ? hybrid.ShorterCandidates : null,
+                    ShorterCandidates = parts.Conversion.ShorterCandidates,
                     // 入力モードはすべてのアプリで共有し、アプリの外からも切り替わる。アプリごとに覚えると、
                     // 入力欄に入り直すたびに、共有のモードを覚えたモードで上書きする
                     FieldModes = null,

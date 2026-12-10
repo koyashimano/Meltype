@@ -61,13 +61,13 @@ internal sealed record FragmentOrigin(LanguageLearning Languages);
 /// <summary>
 /// 変換ボックスの処理が使う、入力欄の状態でないもの (判定器・変換エンジン・辞書・学習データ・入力欄のアプリの設定・OS の機能)。出来事ごとに作って渡す。
 /// </summary>
-internal sealed record CompositionEnv(CompositionDetector Detector, IKanjiConverter Converter, CompositionServices Services, Config.Settings Settings)
+internal sealed record CompositionEnv(CompositionDetector Detector, ConversionService Conversion, CompositionServices Services, Config.Settings Settings)
     : TextEnv(Detector, Settings, Services.History, Services.Languages)
 {
     public CompositionLearning Learning { get; } = new(Services, Settings.LogTypedText, Detector.ProperNouns);
 
     /// <summary>
-    /// 変換エンジンの答えを後から受け取れるフロント (<see cref="IKanjiConverter.ResultReady"/> を受けて <see cref="CompositionController.RefreshConversion"/> を呼ぶ) か。
+    /// 変換エンジンの答えを後から受け取れるフロント (答えが届いたら <see cref="CompositionController.RefreshConversion"/> を呼ぶ) か。
     /// false なら答えるまで待つ (--repro・--self-test)。
     /// </summary>
     public bool LateResults { get; init; }
@@ -75,7 +75,7 @@ internal sealed record CompositionEnv(CompositionDetector Detector, IKanjiConver
     /// <summary>フロントが入力中の文節の候補も出すか。</summary>
     public bool ShowTypingCandidates { get; init; }
 
-    /// <summary>変換エンジンの答えを待ってよい時刻 (<see cref="ConversionRequest.Deadline"/>)。</summary>
+    /// <summary>変換エンジンの答えを待ってよい時刻 (Environment.TickCount64。long.MaxValue なら答えるまで待つ)。</summary>
     public long Deadline { get; init; } = long.MaxValue;
 
     /// <summary>前の出来事までに出した表示 (隠したら null)。表示を作り直さない出来事は、この表示を返す。持つのはホスト (<see cref="Ime.ImeSessionState.ShownView"/>)。</summary>
@@ -96,13 +96,10 @@ internal sealed record CompositionEnv(CompositionDetector Detector, IKanjiConver
     internal CompositionEnv WithoutWaiting() => LateResults ? this with { Deadline = 0 } : this;
 
     /// <summary>
-    /// ライブ変換が答えを待ってよい時刻 (<see cref="CompositionServices.LiveConversionWaitMs"/>)。0 なら待たない。
+    /// 答えを後から受け取れるフロントで、ライブ変換が答えを待ってよい時刻 (<see cref="CompositionServices.LiveConversionWaitMs"/>、<see cref="ConversionService.Shown"/> の lateDeadline)。0 なら待たない。
     /// 出来事ごとに 1 つなので、1 回の入力で区間をいくつ変換しても、待つ時間の合計は上限を超えない。
     /// </summary>
     public long LiveDeadline { get; init; }
-
-    /// <summary>ライブ変換の答えを <see cref="LiveDeadline"/> まで待つ。後から結果を受け取れないフロントは、今までどおり待つ。</summary>
-    internal CompositionEnv WaitingForLive() => LateResults ? this with { Deadline = LiveDeadline } : this;
 
     /// <summary>
     /// 英数状態で打ち始めた文字がローマ字 (日本語) かを判定する。null なら英数状態では判定しない。
@@ -128,8 +125,8 @@ internal sealed record CompositionEnv(CompositionDetector Detector, IKanjiConver
     /// <summary>このキーで始める入力の、打ち始めの / を中黒 (・) にするか (<see cref="CompositionTextState.SlashAtStart"/>)。</summary>
     public bool SlashAtStart { get; init; }
 
-    /// <summary>ライブ変換の控え (<see cref="CompositionState.LiveCache"/>)。</summary>
-    public required Dictionary<string, List<TypingClause.Japanese>> LiveCache { get; init; }
+    /// <summary>打っている間に見せる答えの問い合わせ (<see cref="ConversionService.Shown"/>)。null なら <see cref="Deadline"/> まで待って変換する。</summary>
+    public ConversionService.ShownView? ShownConversion { get; init; }
 
     /// <summary>
     /// 入力欄の確定済みの文字を消せるか。消せない入力欄 (Linux で周りの文字の削除に対応していないアプリ) では、
@@ -380,9 +377,6 @@ internal sealed class CompositionState
 
     /// <summary>物理キーの層。</summary>
     public KeyLayer Keys = KeyLayer.Initial;
-
-    /// <summary>ライブ変換の控え (<see cref="LiveConversion.LiveClauses"/>)。入力を始めるときに空にする。</summary>
-    public readonly Dictionary<string, List<TypingClause.Japanese>> LiveCache = new(StringComparer.Ordinal);
 
     /// <summary>直前の確定。</summary>
     public LastCommit Last = LastCommit.None;
