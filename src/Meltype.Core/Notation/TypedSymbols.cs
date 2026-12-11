@@ -180,7 +180,7 @@ internal static class TypedSymbols
     /// 日本語の中の記号の、開きと閉じの組と、その組の打った記号。
     /// 打った記号が \0 の組は、Mozc が打った記号の文節 ([ ( " ') の候補に出す括弧と引用符 (「 の文節の 『 【 〈)。選び直した文字の相手を決めるためにのみ使う。
     /// TypedOf で打った記号に読み替えると、z[ で打った 『 や変換エンジンの答えの中の 『 も打った ] と組になり、選び直していない入力の表記も変わるため。
-    /// 括弧の組は Composition の BracketCandidates (括弧のみの入力の候補) にもある。Notation からは参照できないので、別に持つ。
+    /// 括弧の組は Conversion の BracketCandidates (括弧のみの入力の候補) にもある。Notation からは参照できないので、別に持つ。
     /// </summary>
     private static readonly (char Open, char Close, char Typed)[] JapanesePairs =
     [

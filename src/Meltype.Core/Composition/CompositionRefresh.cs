@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Meltype Contributors
 
+using Meltype.Conversion;
+
 namespace Meltype.Composition;
 
 /// <summary>後から届いた変換結果の反映。ユーザーが選んだ候補・文節の区切りを維持する。</summary>
@@ -31,10 +33,10 @@ internal static class CompositionRefresh
         var incoming = ConversionStart.BuildConversion(scene.Input, env.WithoutWaiting(), open.StartedBy, open.PreferJapanese, state.Direct) is { } built
             ? built with { CandidatesShown = open.CandidatesShown }
             : null;
-        var merged = Merge(open, incoming, ConversionStart.InitialClause(env, open.Clauses));
+        var merged = Merge(open, incoming, Sentences.InitialClause(env, open.Clauses));
         if (ReferenceEquals(merged, open)) return false;
         // 届いた答えの対になる記号は初めの文字 (」) なので、引き継いだ選び直し (『) に合わせ直す
-        if (merged is not null && merged.ChosenClauses.Any(c => c.Changed && EngineClauses.IsPairedSymbol(c.Clause))) merged = ClauseCandidates.MatchPairedSymbols(scene.Input, merged, env);
+        if (merged is not null && merged.ChosenClauses.Any(c => c.Changed && EngineClauses.IsPairedSymbol(c.Clause))) merged = CandidateChoice.MatchPairedSymbols(scene.Input, merged, env);
         CompositionLifecycle.Convert(state, scene.Input, merged);
         return true;
     }

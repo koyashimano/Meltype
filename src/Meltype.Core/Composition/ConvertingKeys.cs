@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Meltype Contributors
 
+using Meltype.Conversion;
 using Meltype.Input;
+using Meltype.Libraries.Chars;
 
 namespace Meltype.Composition;
 
@@ -50,15 +52,15 @@ internal static class ConvertingKeys
         return vk switch
         {
             // Shift+Space: 前の候補へ (Microsoft IME と同じ。Mac でも Shift を押したまま Space で戻れるように: issue #140)
-            VirtualKeys.Space when shift => ClauseCandidates.NextCandidate(input, conversion, env, -1),
+            VirtualKeys.Space when shift => CandidateChoice.NextCandidate(input, conversion, env, -1),
             // Shift+↓ / Shift+↑: 候補の一覧のページ送り (macOS 標準の日本語入力と同じ)
-            VirtualKeys.Down when shift => ClauseCandidates.NextCandidatePage(input, conversion, env, +1),
-            VirtualKeys.Up when shift => ClauseCandidates.NextCandidatePage(input, conversion, env, -1),
-            VirtualKeys.Convert or VirtualKeys.Space or VirtualKeys.Down => ClauseCandidates.NextCandidate(input, conversion, env, +1),
-            VirtualKeys.Up => ClauseCandidates.NextCandidate(input, conversion, env, -1),
+            VirtualKeys.Down when shift => CandidateChoice.NextCandidatePage(input, conversion, env, +1),
+            VirtualKeys.Up when shift => CandidateChoice.NextCandidatePage(input, conversion, env, -1),
+            VirtualKeys.Convert or VirtualKeys.Space or VirtualKeys.Down => CandidateChoice.NextCandidate(input, conversion, env, +1),
+            VirtualKeys.Up => CandidateChoice.NextCandidate(input, conversion, env, -1),
             // 候補の一覧のページ送り (Microsoft IME と同じ。アプリに通すと確定してしまっていた: issue #1016)
-            VirtualKeys.PageDown => ClauseCandidates.NextCandidatePage(input, conversion, env, +1),
-            VirtualKeys.PageUp => ClauseCandidates.NextCandidatePage(input, conversion, env, -1),
+            VirtualKeys.PageDown => CandidateChoice.NextCandidatePage(input, conversion, env, +1),
+            VirtualKeys.PageUp => CandidateChoice.NextCandidatePage(input, conversion, env, -1),
             VirtualKeys.Right when shift => ClauseResize.Resize(input, conversion, env, +1),
             VirtualKeys.Left when shift => ClauseResize.Resize(input, conversion, env, -1),
             VirtualKeys.Right => SelectClause(conversion, +1),
@@ -102,7 +104,7 @@ internal static class ConvertingKeys
         }
         if (conversion.StartedBy != ConversionTrigger.Tab) return false;
         // Tab で始めた変換の中では、Tab が次の候補、Shift+Tab が前の候補 (issue #219)。
-        CompositionLifecycle.Update(state, scene, ClauseCandidates.NextCandidate(input, conversion, env, shift ? -1 : +1));
+        CompositionLifecycle.Update(state, scene, CandidateChoice.NextCandidate(input, conversion, env, shift ? -1 : +1));
         return true;
     }
 
@@ -132,18 +134,18 @@ internal static class ConvertingKeys
     private static bool SelectByNumber(CompositionState state, CompositionScene.Converting scene, CompositionEnv env, int row)
     {
         // 候補の一覧をまだ出していなければ、見えない候補を選ばずに普通に打った数字として扱う (CandidatesOnSecondSpace)。
-        if (!ClauseCandidates.CandidatesVisible(scene.Conversion, env)) return false;
-        var conversion = ClauseCandidates.ExpandSelected(scene.Conversion, env);
+        if (!CandidateChoice.CandidatesVisible(scene.Conversion, env)) return false;
+        var conversion = CandidateChoice.ExpandSelected(scene.Conversion, env);
         var clause = conversion.SelectedClause;
         var candidates = clause.Candidates;
-        var index = Math.Max(0, clause.Index) / ClauseCandidates.CandidatePageSize * ClauseCandidates.CandidatePageSize + row;
+        var index = Math.Max(0, clause.Index) / CandidateChoice.CandidatePageSize * CandidateChoice.CandidatePageSize + row;
         if (index >= candidates.Count)
         {
             CompositionLifecycle.Update(state, scene, conversion);
             return false;
         }
         // 短い読みの候補なら文節を縮め、残りの読みの文節に進む
-        conversion = ClauseResize.FixClauseLength(ClauseCandidates.Choose(scene.Input, conversion, env, candidates[index]));
+        conversion = ClauseResize.FixClauseLength(CandidateChoice.Choose(scene.Input, conversion, env, candidates[index]));
         if (conversion.Selected + 1 < conversion.Clauses.Count) CompositionLifecycle.Update(state, scene, conversion.WithSelected(conversion.Selected + 1));
         else CompositionCommit.Commit(state, CompositionLifecycle.Update(state, scene, conversion), env);
         return true;
@@ -159,16 +161,16 @@ internal static class ConvertingKeys
         {
             VirtualKeys.Left => conversion.Clauses.Count - 1,
             VirtualKeys.Right => 0,
-            _ => ConversionStart.InitialClause(env, conversion.Clauses),
+            _ => Sentences.InitialClause(env, conversion.Clauses),
         });
         if (shift && vk is VirtualKeys.Left or VirtualKeys.Right) conversion = ClauseResize.Resize(input, conversion, env, vk == VirtualKeys.Left ? -1 : +1);
-        else if (vk == VirtualKeys.Up) conversion = ClauseCandidates.NextCandidate(scene.Input, conversion, env, -1);
+        else if (vk == VirtualKeys.Up) conversion = CandidateChoice.NextCandidate(scene.Input, conversion, env, -1);
         CompositionLifecycle.Update(state, scene, conversion);
     }
 
     /// <summary>
     /// 選んでいる文節で、キーで決めた形 text (文節だけの F6〜F10・Esc のかな) を選ぶ。一覧に無い形は、一覧の最後に並べる (<see cref="ClauseEdit.Added"/>)。
-    /// 候補から選んだのと同じく、確定したら学習し、打った対になる記号の文節なら対の相手を合わせる (<see cref="ClauseCandidates.MatchPairedSymbols"/>)。
+    /// 候補から選んだのと同じく、確定したら学習し、打った対になる記号の文節なら対の相手を合わせる (<see cref="CandidateChoice.MatchPairedSymbols"/>)。
     /// 縮めた文節は、その長さで決めてから選ぶ。
     /// </summary>
     private static Conversion ChooseForm(CompositionInput input, Conversion conversion, CompositionEnv env, string text)
@@ -178,7 +180,7 @@ internal static class ConvertingKeys
         // 短い読みの候補と同じ文字でも、読み全体の候補として Added に入れる (入れないと短い候補を選んだことになる)
         var added = clause.Candidates.Contains(text) && clause.LengthOf(text) == clause.Reading.Length ? clause.Edit.Added : clause.Edit.Added.Add(text);
         conversion = conversion.WithEdit(clause.Clause, clause.Edit with { Choice = text, Changed = true, Added = added });
-        return EngineClauses.IsPairedSymbol(clause.Clause) ? ClauseCandidates.MatchPairedSymbols(input, conversion, env) : conversion;
+        return EngineClauses.IsPairedSymbol(clause.Clause) ? CandidateChoice.MatchPairedSymbols(input, conversion, env) : conversion;
     }
 
     /// <summary>
@@ -194,9 +196,9 @@ internal static class ConvertingKeys
         var text = vk switch
         {
             VirtualKeys.F6 => reading,
-            VirtualKeys.F7 => reading is null ? null : CompositionText.ToKatakana(reading),
-            VirtualKeys.F8 => reading is null ? null : CompositionText.ToHalfWidthKatakana(CompositionText.ToKatakana(reading)),
-            VirtualKeys.F9 => raw is null ? null : CompositionText.ToFullWidth(raw),
+            VirtualKeys.F7 => reading is null ? null : KanaChars.ToKatakana(reading),
+            VirtualKeys.F8 => reading is null ? null : KanaChars.ToHalfWidthKatakana(KanaChars.ToKatakana(reading)),
+            VirtualKeys.F9 => raw is null ? null : TextChars.ToFullWidth(raw),
             _ => raw,
         };
         return text is null ? null : ChooseForm(input, conversion, env, text);

@@ -4,7 +4,8 @@
 using System.Diagnostics;
 using Meltype.Composition;
 using Meltype.Config;
-using Meltype.Engine;
+using Meltype.Conversion;
+using Meltype.Conversion.Engines;
 using Meltype.Input;
 using Meltype.Ime;
 using Meltype.Learning;
@@ -599,7 +600,7 @@ public static class BackgroundConversionTests
     [Fact]
     public static void MozcOnly_ShowsKanaUntilTheAnswer()
     {
-        using var mozc = FakeMozcHelper.Converter();
+        using var mozc = FakeMozc.Converter();
         using var ready = new ManualResetEventSlim();
         mozc.ResultReady += ready.Set;
         mozc.WarmUp();
@@ -615,11 +616,11 @@ public static class BackgroundConversionTests
     public static void ShorterCandidates_AreSingleClausePrefixesFromMozc()
     {
         // 読みの先頭の一部ごとに Mozc で変換し、1 つの文節になったものを読みの長い順に並べる (Mac 版の候補の一覧で、下に行くほど文節を短くする)
-        using var mozc = new MozcConverter(new FakeMozcHelper(FakeMozcHelper.Answer));
+        using var mozc = new MozcConverter(new FakeMozc(FakeMozc.Answer));
         var hybrid = new HybridConverter(mozc);
         var shorter = hybrid.ShorterCandidates("たんいをとる", long.MaxValue);
         Assert.Equal("たんいをと:5 たんいを:4 単位:3 たん:2 た:1", string.Join(" ", shorter.Select(c => $"{c.Text}:{c.Length}")));
-        // きしゃがきた は 2 つの文節に分かれる (偽のヘルパーの答え) ので、文節を縮める候補にしない
+        // きしゃがきた は 2 つの文節に分かれる (偽の Mozc の答え) ので、文節を縮める候補にしない
         var split = hybrid.ShorterCandidates("きしゃがきたよ", long.MaxValue);
         Assert.True(!split.Any(c => c.Length == 6), string.Join(" ", split));
     }
@@ -627,22 +628,22 @@ public static class BackgroundConversionTests
     [Fact]
     public static void Mozc_AnswersFromTheCacheWhileTheHelperIsBusy()
     {
-        // ヘルパーの応答を待っている間に再描画しても、届いている答えが読めないとかなに戻って、表示が 漢字 → かな と揺れる
-        using var mozc = FakeMozcHelper.Converter();
+        // Mozc の応答を待っている間に再描画しても、届いている答えが読めないとかなに戻って、表示が 漢字 → かな と揺れる
+        using var mozc = FakeMozc.Converter();
         var deadline = Environment.TickCount64 + 10000;
         Assert.Equal("あ", Ask(mozc, "あ", deadline)?[0].Text, "起動して答える");
         Assert.True(mozc.Candidates("あ", deadline).Count > 0, "候補も覚えた");
 
         Assert.True(Ask(mozc, "おそい", 0) is null, "遅い読みをワーカーに頼む");
         Thread.Sleep(200);
-        Assert.Equal("あ", Ask(mozc, "あ", 0)?[0].Text, "ヘルパーの応答を待っている間も、届いている答えを読める");
+        Assert.Equal("あ", Ask(mozc, "あ", 0)?[0].Text, "Mozc の応答を待っている間も、届いている答えを読める");
         Assert.True(mozc.Candidates("あ", 0).Count > 0, "候補も読める");
     }
 
     [Fact]
     public static void Mozc_AnswersFromTheWorker_AndReportsReadiness()
     {
-        using var mozc = FakeMozcHelper.Converter();
+        using var mozc = FakeMozc.Converter();
         var notified = 0;
         mozc.ResultReady += () => Interlocked.Increment(ref notified);
 

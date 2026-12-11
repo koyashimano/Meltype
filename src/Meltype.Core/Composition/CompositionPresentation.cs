@@ -37,7 +37,7 @@ internal static class CompositionPresentation
     /// <summary>選んでいる文節の候補の一覧をすべて開いて場面に入れる (Space を 1 回押しただけでは一部しか出ず、選び間違えやすかった)。</summary>
     private static CompositionScene.Converting Expanded(CompositionState state, CompositionScene.Converting scene, CompositionEnv env) =>
         // CandidatesOnSecondSpace: 一覧を出すまでは候補を取りに行かない
-        ClauseCandidates.CandidatesVisible(scene.Conversion, env) && ClauseCandidates.ExpandSelected(scene.Conversion, env) is var expanded && !ReferenceEquals(expanded, scene.Conversion)
+        CandidateChoice.CandidatesVisible(scene.Conversion, env) && CandidateChoice.ExpandSelected(scene.Conversion, env) is var expanded && !ReferenceEquals(expanded, scene.Conversion)
             ? CompositionLifecycle.Update(state, scene, expanded)
             : scene;
 }
