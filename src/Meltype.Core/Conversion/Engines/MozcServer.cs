@@ -4,7 +4,9 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using Google.Protobuf;
+using Microsoft.Win32.SafeHandles;
 using Mozc.Commands;
 using Mozc.Ipc;
 using Mozc.UserDictionary;
@@ -22,7 +24,7 @@ using Input = Mozc.Commands.Input;
 /// </summary>
 /// <param name="serverPath">mozc_server の実行ファイル。</param>
 /// <param name="profileDirectory">Mozc のプロファイル (ユーザー辞書と IPC のキーのファイルを置く)。</param>
-internal sealed class MozcServer(string serverPath, string profileDirectory) : IMozcEngine
+internal sealed partial class MozcServer(string serverPath, string profileDirectory) : IMozcEngine
 {
     // 1 回のやり取り
     private const int TimeoutMs = 1500;
@@ -243,7 +245,12 @@ internal sealed class MozcServer(string serverPath, string profileDirectory) : I
         // ipc/ipc_path_manager.cc の GetPathName。Linux は先頭の '/' を NUL にした抽象名前空間の名前
         var path = $"/tmp/.mozc.{key}.session";
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) { SendTimeout = TimeoutMs, ReceiveTimeout = TimeoutMs };
-        socket.Connect(new UnixDomainSocketEndPoint(OperatingSystem.IsLinux() ? "\0" + path[1..] : path));
+        // ワークアラウンド: Mozc の ipc/unix_ipc.cc はアドレスの長さを sizeof(sun_family) + パスの長さで計算する。
+        // macOS は sun_len の 1 バイトの分が足りず、末尾の 1 文字が欠けたパスで待ち受けるので、完全なパスのソケットがなければそちらにつなぐ。
+        // mozc.patch で offsetof(sockaddr_un, sun_path) に直したら外せる
+        var address = OperatingSystem.IsLinux() ? "\0" + path[1..]
+            : OperatingSystem.IsMacOS() && !File.Exists(path) ? path[..^1] : path;
+        socket.Connect(new UnixDomainSocketEndPoint(address));
         socket.Send(request);
         socket.Shutdown(SocketShutdown.Send);
         using var response = new MemoryStream();
@@ -315,9 +322,13 @@ internal sealed class MozcServer(string serverPath, string profileDirectory) : I
         IPCPathInfo info;
         try
         {
-            // Windows の mozc_server は、キーのファイルを書き込みのロックを持ったまま開いている (base/process_mutex.cc)。
-            // Mozc の読み方 (ipc/ipc_path_manager.cc) と同じく、書き込み・削除を共有して読む
-            using var file = new FileStream(KeyFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // mozc_server は、キーのファイルを書き込みのロックを持ったまま開いている (base/process_mutex.cc)。
+            // Windows は Mozc の読み方 (ipc/ipc_path_manager.cc) と同じく、書き込み・削除を共有して読む。
+            // Windows 以外は、FileStream にパスを渡して開くと .NET が読み取りでも flock(LOCK_SH) を取る。macOS では flock が
+            // mozc_server の fcntl のロック (F_WRLCK) とぶつかって開けないので、ロックを取らずに開く (Linux では別のロックなのでどちらでも読める)
+            using var file = OperatingSystem.IsWindows()
+                ? new FileStream(KeyFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
+                : OpenWithoutLock(KeyFile);
             info = IPCPathInfo.Parser.ParseFrom(file);
         }
         catch (Exception ex) when (Config.DataFile.IsFileError(ex) || ex is InvalidProtocolBufferException)
@@ -346,6 +357,18 @@ internal sealed class MozcServer(string serverPath, string profileDirectory) : I
         _server = info;
         return true;
     }
+
+    // FileStream は SafeFileHandle を渡して作ると flock を取らない。
+    // フラグは O_RDONLY (0) に O_CLOEXEC を付けた値。O_CLOEXEC の値は OS ごとに違う (macOS は 0x1000000、Linux は 0x80000)
+    private static FileStream OpenWithoutLock(string path)
+    {
+        var fd = open(path, OperatingSystem.IsMacOS() ? 0x1000000 : 0x80000);
+        if (fd < 0) throw new IOException();
+        return new FileStream(new SafeFileHandle(fd, ownsHandle: true), FileAccess.Read);
+    }
+
+    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int open(string path, int flags);
 
     // 動いているプロセスの実行ファイル (シンボリックリンクを解決したもの)。終わっている・読めなければ null
     private static string? ServerPath(uint processId)
