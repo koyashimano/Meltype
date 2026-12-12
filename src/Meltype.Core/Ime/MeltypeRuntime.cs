@@ -42,7 +42,8 @@ public sealed class MeltypeRuntime : IDisposable
     /// <param name="nowPlaying">再生中の曲を OS から読み始める (テストでは読まない)。</param>
     /// <param name="saves">学習データをまとめて保存する時間と時計。null なら変わるたびにすぐ保存する。</param>
     /// <param name="time">設定を読み直す間隔と、変換エンジン・GitHub の題名を試し直すまでの時間を測る時計。</param>
-    public MeltypeRuntime(string dataDirectory, bool nowPlaying = false, LearningSaves? saves = null, TimeProvider? time = null)
+    /// <param name="textReplacements">ユーザー辞書に使う macOS のテキスト置換の DB (テストでは読まない)。</param>
+    public MeltypeRuntime(string dataDirectory, bool nowPlaying = false, LearningSaves? saves = null, TimeProvider? time = null, string? textReplacements = null)
     {
         _time = time ?? TimeProvider.System;
         GitHubTitles = new(time: _time);
@@ -83,8 +84,8 @@ public sealed class MeltypeRuntime : IDisposable
             GitHubTitles = () => GitHubTitles,
         };
         Connect(Detector, _shared);
-        // dictionaries/ に置いた macOS の「ユーザ辞書」の .plist も読む (#40)
-        UserDictionary = new UserDictionary(Path.Combine(dataDirectory, "userdict.txt"), importDirectory: _userDirectory);
+        // dictionaries/ に置いた macOS の「ユーザ辞書」の .plist (#40) と、テキスト置換の DB も読む
+        UserDictionary = new UserDictionary(Path.Combine(dataDirectory, "userdict.txt"), importDirectory: _userDirectory, textReplacements: textReplacements);
         Snippets = new SnippetStore(Path.Combine(dataDirectory, "snippets.json"));
         _directEngine = new(() => ScoreEngine.CreateDefault(() => Settings.Current, _userDirectory));
         if (nowPlaying) _nowPlaying = NowPlayingSource.Create(() => Settings.Current.NowPlayingCandidates);
@@ -96,11 +97,14 @@ public sealed class MeltypeRuntime : IDisposable
         }, null, SettingsFile.CheckInterval, SettingsFile.CheckInterval);
     }
 
-    /// <summary>既定の保存場所 (<see cref="AppPaths.DataDirectory"/>) で作る。旧名 (AutoIME) の保存場所があれば、先に移す。</summary>
+    /// <summary>既定の保存場所 (<see cref="AppPaths.DataDirectory"/>) で作る。旧名 (AutoIME) の保存場所があれば、先に移す。Mac では macOS のテキスト置換もユーザー辞書に使う。</summary>
     public static MeltypeRuntime OpenDefault(LearningSaves? saves = null)
     {
         AppPaths.MigrateFromOldName();
-        return new MeltypeRuntime(AppPaths.DataDirectory, nowPlaying: true, saves);
+        // 入力の検査 (Meltype --check-inputs・--self-test、mac/Tests の test-mac-*.py) は MELTYPE_DATA_DIR を一時フォルダーにしてここを通る。
+        // 利用者のテキスト置換を読むと、検査の結果が個人の登録で変わり、一時フォルダーの Mozc のユーザー辞書にも個人の単語が入るので、差し替えたときは読まない
+        var textReplacements = OperatingSystem.IsMacOS() && !AppPaths.IsDataDirectoryOverridden ? MacTextReplacements.DefaultPath : null;
+        return new MeltypeRuntime(AppPaths.DataDirectory, nowPlaying: true, saves, textReplacements: textReplacements);
     }
 
     public string DataDirectory { get; }

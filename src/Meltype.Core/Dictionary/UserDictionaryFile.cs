@@ -91,17 +91,23 @@ public static class UserDictionaryFile
                 if (children[i].InnerText == "shortcut") reading = children[i + 1].InnerText;
                 else if (children[i].InnerText == "phrase") word = children[i + 1].InnerText;
             }
-            // 複数行の定型文は userdict.txt (1 行に 1 語) に入らないので飛ばす。ESC などほかの制御文字を含む語も飛ばす
-            reading = KanaChars.ToHiragana(reading?.Trim() ?? "");
-            word = word?.Trim() ?? "";
-            if (reading.Length < UserDictionary.MinRegisteredReadingLength || word.Length == 0 || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word))
-            {
-                skipped++;
-                continue;
-            }
-            words.Add(new UserWord(reading, word));
+            if (MacWord(reading, word) is { } entry) words.Add(entry);
+            else skipped++;
         }
         return new ImportResult(words, skipped, "plist");
+    }
+
+    /// <summary>
+    /// macOS の「ユーザ辞書」の 1 項目 (shortcut = 読み、phrase = 単語) を、ユーザー辞書の単語にする。読みはひらがなにする。使えない項目なら null。
+    /// 書き出した .plist (<see cref="ParsePlist"/>) とテキスト置換の DB (<see cref="MacTextReplacements"/>) の両方に使う。
+    /// </summary>
+    internal static UserWord? MacWord(string? shortcut, string? phrase)
+    {
+        // 複数行の定型文と ESC などの制御文字を含む単語は、確定するとアプリにキー操作 (改行は Enter) として届くので飛ばす
+        var reading = KanaChars.ToHiragana(shortcut?.Trim() ?? "");
+        var word = phrase?.Trim() ?? "";
+        if (reading.Length < UserDictionary.MinRegisteredReadingLength || word.Length == 0 || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word)) return null;
+        return new UserWord(reading, word);
     }
 
     /// <summary>Microsoft IME の一覧の形式 (UTF-16 LE、BOM 付き) で書き出す。品詞は登録したときの名前のまま。</summary>

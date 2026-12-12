@@ -25,6 +25,12 @@ Mac のフロントのみで有効になります (`ImeHost` の `IImeEnvironmen
 - **入力ソースが戻ったのに英字のままのとき、Meltype を選び直す**: 端末のマルチプレクサーなどが、フォーカスのないプロセスから入力ソースを ABC にして Meltype に戻すと、メニューバーは Meltype なのに英字のまま入力されることがあります。Meltype に戻って 0.15 秒たっても有効な入力欄がなければ、ABC を選んでから Meltype を選び直します。このとき、メニューバーが一瞬 ABC になります。
 - **入力モードを切り替えるサービスが、打っている入力欄に届かないことがある不具合の修正**: サービスやメニューで入力モードを切り替えたとき、入力中の欄ではなく、その前にいた欄に届くことがありました。
 
+### Mac の Core で変わること
+
+Core の変更ですが、Mac のみで有効になります (`MeltypeRuntime.OpenDefault` で、macOS のときのみ使います)。
+
+- **macOS の「テキスト置換」(ユーザ辞書) の単語を、取り込まずに変換に使う**: システム設定の「テキスト置換」の DB (`~/Library/KeyboardServices/TextReplacements.db`) を直接読み、登録・削除も次に入力欄に入ったときなどに反映します。本家では、書き出した `.plist` を取り込む必要があります。`userdict.txt` には書かず、Meltype の「ユーザー辞書」の画面にも表示しません。
+
 ### 設定「Control キーの割り当て」が macOS 風のとき
 
 設定 `ControlKeys` が `Mac` のときに変わります。Core の変更なので Mac 以外でも有効ですが、Windows の Meltype IME では Control + H・U・I・O・P しか IME に届かないので、使えません。

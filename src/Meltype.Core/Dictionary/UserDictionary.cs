@@ -25,6 +25,7 @@ public sealed record UserWord(string Reading, string Word, string Pos = UserWord
 /// 設定アプリの「ユーザー辞書」から登録・削除する。
 /// importDirectory (Mac / Linux は データフォルダ/dictionaries) に置いた .plist (macOS の「ユーザ辞書」を書き出したもの) の語も使う (#40)。
 /// .plist の語は userdict.txt には書かず、置いたファイルをそのまま読む。
+/// macOS の「テキスト置換」(ユーザ辞書) の DB を渡せば (textReplacements)、その単語も同じように使い、システム設定での登録・削除も読み直す。
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "日本語入力の辞書を表す既存の公開名。コレクション型を表すものではない。")]
 public sealed class UserDictionary
@@ -36,6 +37,8 @@ public sealed class UserDictionary
     private readonly List<UserWord> _words = [];
     // dictionaries/*.plist から読んだ語。userdict.txt の登録の後、同梱の語句の前。保存も表示もしない。
     private readonly List<UserWord> _imported = [];
+    // macOS のテキスト置換から読んだ単語。.plist の単語の後。保存も表示もしない。
+    private readonly List<UserWord> _textReplacementWords = [];
     // 同梱の語句 (dictionaries/words/phrases.txt)。ユーザーの登録より後回しで、保存も表示もしない。
     private readonly List<UserWord> _builtIn = [];
     // すべての語 (Lookup)
@@ -46,40 +49,60 @@ public sealed class UserDictionary
     private bool _read;
     // 読んだときの .plist の一覧 (更新時刻つき)
     private string _plists = "";
+    private readonly string? _textReplacementsPath;
+    // 最後に読んだ (読もうとした) ときのテキスト置換の DB の更新時刻 (TextReplacementsTime) と、書いている途中で読めず、同じ更新時刻でも読み直すか
+    private (DateTime Db, DateTime Wal)? _textReplacementsTime;
+    private bool _textReplacementsBusy;
 
-    public UserDictionary(string? path, bool builtIn = true, string? importDirectory = null)
+    /// <param name="textReplacements">macOS のテキスト置換の DB (<see cref="MacTextReplacements.DefaultPath"/>)。null なら読まない。</param>
+    public UserDictionary(string? path, bool builtIn = true, string? importDirectory = null, string? textReplacements = null)
     {
         _path = path;
         _importDirectory = importDirectory;
+        _textReplacementsPath = textReplacements;
         if (builtIn)
         {
             _builtIn.AddRange(WordDictionary.ReadEmbedded("phrases.txt")
                 .SelectMany(w => w.Readings.Select(r => new UserWord(r.Text, w.Surface, MozcPos(w.Class)))));
         }
+        LoadTextReplacements();
         Load(FileTime(), ReadWords(warn: true));
+        Rebuild();
     }
 
     /// <summary>
-    /// userdict.txt・.plist がこのオブジェクトの外 (Mac の Swift 側の取り込み・.plist を置いた) で変わっていたら、読み直す。
+    /// userdict.txt・.plist・テキスト置換がこのオブジェクトの外 (Mac の Swift 側の取り込み・.plist を置いた・システム設定) で変わっていたら、読み直す。
     /// 入力欄はすべてこのオブジェクトを使うので、開いている入力欄にも効く。
     /// userdict.txt の今の中身を持っていると確かめられなければ (更新時刻・中身を読めない)、前の語のまま false を返す。
+    /// テキスト置換を読めなくても false にはしない (userdict.txt への登録・削除は止めない)。
     /// </summary>
     public bool Refresh()
     {
-        if (FileTime() is not { } fileTime) return false;
-        if (_read && fileTime == _fileTime && Plists() == _plists) return true;
-        // 読めなかったときと同じ更新時刻なら、警告を繰り返さずに読み直す (ほかのソフトが閉じれば読める)
-        if (ReadWords(warn: _read || fileTime != _fileTime) is not { } words)
+        var changed = LoadTextReplacements();
+        var fileTime = FileTime();
+        var current = fileTime is not null && _read && fileTime == _fileTime && Plists() == _plists;
+        if (fileTime is not null && !current)
         {
-            _fileTime = fileTime;
-            _read = false;
-            return false;
+            // 読めなかったときと同じ更新時刻なら、警告を繰り返さずに読み直す (ほかのソフトが閉じれば読める)
+            if (ReadWords(warn: _read || fileTime != _fileTime) is { } words)
+            {
+                Load(fileTime, words);
+                changed = current = true;
+            }
+            else
+            {
+                _fileTime = fileTime;
+                _read = false;
+            }
         }
-        Load(fileTime, words);
-        Version++;
-        WordsChanged?.Invoke();
-        Diagnostics.Log.Info("ユーザー辞書が変わったので読み直しました。");
-        return true;
+        if (changed)
+        {
+            Rebuild();
+            Version++;
+            WordsChanged?.Invoke();
+            Diagnostics.Log.Info("ユーザー辞書が変わったので読み直しました。");
+        }
+        return current;
     }
 
     // 登録・削除の前に Refresh が false なら: 保存すると読めなかった語が消えるので変えない
@@ -98,7 +121,56 @@ public sealed class UserDictionary
         _plists = Plists();
         _imported.Clear();
         if (_importDirectory is not null) LoadPlists(_importDirectory);
-        Rebuild();
+    }
+
+    /// <summary>
+    /// テキスト置換の DB が前に読んだときから変わっていたら読む。単語が変わったら true。読めなければ前に読めた単語のままにする。
+    /// 毎回の Refresh (キーを処理するスレッド) で呼ぶので、変わっていなければ更新時刻を見るのみで DB は開かない。
+    /// 書いている途中で読めなかった (BUSY) ときのみ、同じ更新時刻でも次の Refresh で読み直す (書き終われば読める)。
+    /// ほかの理由 (開けない・テーブルがない) で読めなければ、更新時刻が変わるまで開き直さない (開き直しても読めない)。
+    /// </summary>
+    private bool LoadTextReplacements()
+    {
+        if (_textReplacementsPath is not { } path || TextReplacementsTime(path) is not { } time || time == _textReplacementsTime && !_textReplacementsBusy) return false;
+        (List<UserWord> Words, int Skipped) result;
+        try
+        {
+            result = MacTextReplacements.Read(path);
+        }
+        catch (Exception ex) when (Config.DataFile.IsFileError(ex))
+        {
+            // 同じ更新時刻で読み直して読めなかったときは、警告を繰り返さない
+            if (time != _textReplacementsTime)
+            {
+                var kept = _textReplacementWords.Count > 0 ? $"前に読んだ {_textReplacementWords.Count} 語を使います" : "読めるまで使いません";
+                Diagnostics.Log.Warn($"macOS のテキスト置換を読めませんでした ({kept}): {ex.Message}");
+            }
+            _textReplacementsTime = time;
+            _textReplacementsBusy = ex is MacTextReplacements.BusyException;
+            return false;
+        }
+        _textReplacementsTime = time;
+        _textReplacementsBusy = false;
+        // 単語を変えずに更新時刻のみ変わる (チェックポイント・iCloud の同期の印など) ことがあるので、そのときは変換エンジンに送り直さない
+        if (result.Words.SequenceEqual(_textReplacementWords)) return false;
+        _textReplacementWords.Clear();
+        _textReplacementWords.AddRange(result.Words);
+        // DB にはメールアドレス・電話番号などが入っていることがあるので、ログには数のみを書く
+        Diagnostics.Log.Info($"macOS のテキスト置換: {result.Words.Count} 語 (飛ばした項目: {result.Skipped})");
+        return true;
+    }
+
+    // テキスト置換の DB と、最近の変更が入る .db-wal の更新時刻 (ファイルがなければ 1601 年)。読めなければ null (変わったか分からない)
+    private static (DateTime Db, DateTime Wal)? TextReplacementsTime(string path)
+    {
+        try
+        {
+            return (File.GetLastWriteTimeUtc(path), File.GetLastWriteTimeUtc(path + "-wal"));
+        }
+        catch (Exception ex) when (Config.DataFile.IsFileError(ex))
+        {
+            return null;
+        }
     }
 
     // 読めなければ null
@@ -227,16 +299,16 @@ public sealed class UserDictionary
     /// <summary>登録内容が変わるたびに増える。</summary>
     public int Version { get; private set; }
 
-    /// <summary>登録した語 (userdict.txt・.plist) が変わった。変えたスレッド (入力・UI のスレッド) で呼ぶので、受け手は待たない。</summary>
+    /// <summary>登録した語 (userdict.txt・.plist・テキスト置換) が変わった。変えたスレッド (入力・UI のスレッド) で呼ぶので、受け手は待たない。</summary>
     public event Action? WordsChanged;
 
     /// <summary>
-    /// 変換エンジンに渡す語 (userdict.txt・.plist の語と同梱の語句。読みと語が同じなら先のもの) と、その <see cref="Version"/>。
+    /// 変換エンジンに渡す語 (userdict.txt・.plist・テキスト置換の語と同梱の語句。読みと語が同じなら先のもの) と、その <see cref="Version"/>。
     /// ユーザーが同じ読みを登録した同梱の語句は渡さない (いちがっき → 壱学期 を登録したら 一学期 と取り合わせない)。
     /// </summary>
     public (int Version, IReadOnlyList<UserWord> Words) EngineWords()
     {
-        var user = _words.Concat(_imported).ToList();
+        var user = _words.Concat(_imported).Concat(_textReplacementWords).ToList();
         var readings = user.Select(w => w.Reading).ToHashSet(StringComparer.Ordinal);
         return (Version, [.. user.Concat(_builtIn.Where(w => !readings.Contains(w.Reading))).DistinctBy(w => (w.Reading, w.Word))]);
     }
@@ -348,8 +420,8 @@ public sealed class UserDictionary
 
     private void Rebuild()
     {
-        // 後から登録したものを先にする。.plist の語はユーザーの登録の後、同梱の語句はさらに後。
-        _byReading = ByReading(Enumerable.Reverse(_words).Concat(_imported).Concat(_builtIn));
+        // 後から登録したものを先にする。.plist・テキスト置換の語はユーザーの登録の後、同梱の語句はさらに後。
+        _byReading = ByReading(Enumerable.Reverse(_words).Concat(_imported).Concat(_textReplacementWords).Concat(_builtIn));
     }
 
     private static Dictionary<string, List<string>> ByReading(IEnumerable<UserWord> words)

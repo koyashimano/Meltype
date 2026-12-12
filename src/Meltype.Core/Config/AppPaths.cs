@@ -21,6 +21,9 @@ public static class AppPaths
         AppContext.BaseDirectory,
         LocalAppData);
 
+    /// <summary>MELTYPE_DATA_DIR で保存場所を差し替えている (開発・入力の検査で一時フォルダーを使う)。</summary>
+    public static bool IsDataDirectoryOverridden { get; } = Environment.GetEnvironmentVariable("MELTYPE_DATA_DIR") is { Length: > 0 };
+
     // DoNotVerify が無いと、Unix ではフォルダー (~/.local/share) が無いときに空文字列を返し、保存先が相対パスになる (#2202)
     private static string LocalAppData =>
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
