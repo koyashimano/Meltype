@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Meltype Contributors
 
 using Meltype.Conversion;
+using Meltype.Conversion.Engines;
 using Meltype.Detection;
 using Meltype.Dictionary;
 using Meltype.Learning;
@@ -18,7 +19,7 @@ internal sealed record CompositionServices : ConversionSources
     /// 読みの先頭の一部のみを変換した候補 (わたしは → 私・渡し・輪) と、その読みの文字数 (読み, 答えを待ってよい時刻)。読みの長い順 (なければ null)。
     /// 文節の候補の一覧で全体の候補の後ろに出し、選ぶと文節をその長さに縮めて、残りの読みを次の文節にする (macOS 標準の日本語入力と同じ)。
     /// </summary>
-    public Func<string, long, IReadOnlyList<(string Text, int Length)>>? ShorterCandidates { get; init; }
+    public Func<string, Deadline, IReadOnlyList<(string Text, int Length)>>? ShorterCandidates { get; init; }
 
     /// <summary>候補の日本語の意味 (ウィクショナリー)。null なら英訳だけ。</summary>
     public MeaningDictionary? Meanings { get; init; }

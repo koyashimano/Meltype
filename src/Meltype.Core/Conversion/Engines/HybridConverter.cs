@@ -120,7 +120,7 @@ internal sealed class HybridConverter(MozcConverter mozc, Func<ZenzaiConverter?>
     public bool SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => mozc.SetUserDictionary(words);
 
     /// <summary>読みの候補の一覧 (Mozc。deadline まで待つ)。</summary>
-    public IReadOnlyList<string> Candidates(string reading, long deadline) => mozc.Candidates(reading, deadline);
+    public IReadOnlyList<string> Candidates(string reading, Deadline deadline) => mozc.Candidates(reading, deadline);
 
     // 短い読みの候補は、読みの長さごとに上からこの数まで (1 文字の読みなどは候補がとても多く、一覧が埋まるため)
     private const int ShorterPerLength = 3;
@@ -131,7 +131,7 @@ internal sealed class HybridConverter(MozcConverter mozc, Func<ZenzaiConverter?>
     /// 先頭の一部ごとに Mozc で変換し、1 つの文節になった読み (語として読めるもの) の候補を並べる。2 つ以上の文節に分かれた読みは、文節を縮める候補にならないので出さない。
     /// Zenzai は使わない (短い語の候補は辞書で決まり、待たせないため)。入力のスレッドから呼ぶ (Mozc の答えは deadline まで待つ)。
     /// </summary>
-    public IReadOnlyList<(string Text, int Length)> ShorterCandidates(string reading, long deadline)
+    public IReadOnlyList<(string Text, int Length)> ShorterCandidates(string reading, Deadline deadline)
     {
         var list = new List<(string Text, int Length)>();
         for (var length = reading.Length - 1; length >= 1 && list.Count < MaxShorter; length--)

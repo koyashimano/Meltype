@@ -115,9 +115,9 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
     /// wordContinues: 英字にしたあと続けて英字を打って確定した (ge → F10 → t)。確定した英字は語の途中なので、英語として覚えない
     /// (覚えると、ge で始まる日本語 (げんいん・げんじつ) までずっと英字になっていた)。
     /// </summary>
-    public void LearnLanguage(TextReading text, IReadOnlyList<CompositionSegment> automatic, bool? context, bool wordContinues)
+    public void LearnLanguage(TypedText text, IReadOnlyList<CompositionSegment> automatic, bool? context, bool wordContinues)
     {
-        var raw = CompositionText.Raw(text);
+        var raw = text.Raw;
         if (raw.Length < 2 || !raw.All(char.IsAsciiLetter)) return;
         if (text.Mode == DisplayMode.HalfWidthAlphanumeric && text.Case == LetterCase.AsTyped && properNouns?.AutoCanonical(raw) is not null)
             services.History?.Remember(raw, raw);
@@ -127,7 +127,7 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
             case DisplayMode.HalfWidthAlphanumeric or DisplayMode.FullWidthAlphanumeric when !automatic.All(s => s.IsEnglish) && !wordContinues:
                 memory.Remember(raw, english: true, explicitChoice: true, context: context, recordText: recordText);
                 break;
-            case DisplayMode.Hiragana or DisplayMode.Katakana or DisplayMode.HalfWidthKatakana when automatic.Any(s => s.IsEnglish):
+            case var mode when mode.IsKana() && automatic.Any(s => s.IsEnglish):
                 memory.Remember(raw, english: false, explicitChoice: true, context: context, recordText: recordText);
                 break;
             case DisplayMode.Auto when text.SuggestionAccepted && automatic.All(s => s.IsEnglish):
@@ -183,7 +183,7 @@ internal abstract record LearningEffect
     }
 
     /// <summary>変換せずに確定した入力の英語 / 日本語 (<see cref="CompositionLearning.LearnLanguage"/>)。</summary>
-    public sealed record Language(TextReading Text, IReadOnlyList<CompositionSegment> Automatic, bool? Context, bool WordContinues) : LearningEffect
+    public sealed record Language(TypedText Text, IReadOnlyList<CompositionSegment> Automatic, bool? Context, bool WordContinues) : LearningEffect
     {
         public override void Apply(CompositionLearning learning) => learning.LearnLanguage(Text, Automatic, Context, WordContinues);
     }

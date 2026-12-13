@@ -141,7 +141,7 @@ internal static class ClauseResize
 
     private static IReadOnlyList<string?>? Raws(CompositionInput input, IReadOnlyList<Clause> clauses, CompositionEnv env) =>
         clauses.Any(c => c.IsEnglish && c.Kana is null) ? null
-        : CompositionText.RawForKanas(CompositionText.Read(input.Text, env), env, [.. clauses.Select(c => c.IsEnglish ? c.Kana! : c.Reading)]);
+        : TypedText.Of(input.Text, env).RawForKanas([.. clauses.Select(c => c.IsEnglish ? c.Kana! : c.Reading)]);
 
     /// <summary>index から count 個の文節の打った英字を、まとめてローマ字として読んだかな。打った英字の分からない文節 (1 音の途中で区切った文節・かな入力) があれば null。</summary>
     private static string? ReadTogether(CompositionInput input, List<Clause> clauses, CompositionEnv env, int index, int count)
@@ -149,7 +149,7 @@ internal static class ClauseResize
         // 英語の文節の読みは、打った英字
         var raws = clauses.Take(index + count).Select(c => c.IsEnglish ? c.Reading : c.Raw).ToList();
         if (raws.Any(raw => raw is null)) return null;
-        return CompositionText.KanaForSegment(CompositionText.Read(input.Text, env), env,
+        return TypedText.Of(input.Text, env).KanaForSegment(
             [new(IsEnglish: false, "", string.Concat(raws.Take(index))), new(IsEnglish: false, "", string.Concat(raws.Skip(index)))], 1);
     }
 

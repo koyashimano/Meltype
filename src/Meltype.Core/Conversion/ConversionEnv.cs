@@ -21,14 +21,17 @@ internal record ConversionEnv(CompositionDetector Detector, ConversionService Co
     /// </summary>
     public bool LateResults { get; init; }
 
-    /// <summary>変換エンジンの答えを待ってよい時刻 (Environment.TickCount64。long.MaxValue なら答えるまで待つ)。</summary>
-    public long Deadline { get; init; } = long.MaxValue;
+    /// <summary>変換エンジンの答えを待ってよい時刻。</summary>
+    public Engines.Deadline Deadline { get; init; } = Engines.Deadline.Unbounded;
+
+    /// <summary>変換エンジンの答えを待つ時間を測る時計 (<see cref="Deadline"/> を作る)。</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>
-    /// 答えを後から受け取れるフロントで、ライブ変換が答えを待ってよい時刻 (Composition の CompositionServices.LiveConversionWaitMs、<see cref="ConversionService.Shown"/> の lateDeadline)。0 なら待たない。
+    /// 答えを後から受け取れるフロントで、ライブ変換が答えを待ってよい時刻 (Composition の CompositionServices.LiveConversionWaitMs、<see cref="ConversionService.Shown"/> の lateDeadline)。<see cref="Engines.Deadline.Expired"/> なら待たない。
     /// 出来事ごとに 1 つなので、1 回の入力で区間をいくつ変換しても、待つ時間の合計は上限を超えない。
     /// </summary>
-    public long LiveDeadline { get; init; }
+    public Engines.Deadline LiveDeadline { get; init; } = Engines.Deadline.Expired;
 
     /// <summary>打っている間に見せる答えの問い合わせ (<see cref="ConversionService.Shown"/>)。null なら <see cref="Deadline"/> まで待って変換する。</summary>
     public ConversionService.ShownView? ShownConversion { get; init; }
