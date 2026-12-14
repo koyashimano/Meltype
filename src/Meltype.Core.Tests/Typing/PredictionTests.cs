@@ -49,8 +49,14 @@ public static class PredictionTests
 
         // 1 回だけ確定した語句が候補の数 (5 件) だけあっても、登録した語は出る
         (string Reading, string Text)[] committed = [("かいぎしつ", "会議室"), ("かいぎちゅう", "会議中"), ("かいぎのあと", "会議の後"), ("かいぎがながい", "会議が長い"), ("かいぎにでる", "会議に出る")];
-        var phrases = new PhraseHistory(null);
-        foreach (var (reading, text) in committed) phrases.Remember(reading, text);
+        // 1 回のみ覚えた語句は最後に使った日時の新しいものから並ぶ (同じ日時なら覚えた順番) ので、覚えるたびに時計を進める
+        var time = new FakeTimeProvider();
+        var phrases = new PhraseHistory(null, time: time);
+        foreach (var (reading, text) in committed)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            phrases.Remember(reading, text);
+        }
         var predictor = new Predictor(phrases, () => [("かいぎしりょう", "会議資料")], null);
         Assert.Equal("会議資料,会議に出る,会議が長い,会議の後,会議中", string.Join(",", predictor.PredictJapanese("かいぎ")));
 

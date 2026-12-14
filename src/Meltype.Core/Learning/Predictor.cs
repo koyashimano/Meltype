@@ -22,11 +22,13 @@ internal sealed class PhraseHistory
     private readonly object _fileGate = new();
     private readonly DeferredSaver _saver;
     private readonly FileStamp _stamp;
+    private readonly TimeProvider _time;
     private int _version;
     private (int Version, (string Reading, string Text, int Count, long Used, int Order)[] Items)? _index;
 
-    public PhraseHistory(string? path, LearningSaves? saves = null)
+    public PhraseHistory(string? path, LearningSaves? saves = null, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _saver = new DeferredSaver(Write, saves);
         _path = path;
         _stamp = new FileStamp(path);
@@ -87,7 +89,7 @@ internal sealed class PhraseHistory
         lock (_gate)
         {
             var count = _entries.TryGetValue(key, out var old) ? old.Count + 1 : 1;
-            _entries[key] = (count, DateTime.UtcNow.Ticks);
+            _entries[key] = (count, _time.GetUtcNow().UtcTicks);
             if (_entries.Count > MaxEntries)
             {
                 foreach (var stale in _entries.OrderBy(e => e.Value.Used).Take(_entries.Count - MaxEntries * 9 / 10).Select(e => e.Key).ToList())
