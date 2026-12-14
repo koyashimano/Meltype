@@ -1386,14 +1386,12 @@ public static class IssueReproTests
     [Fact]
     public static void Issue1737_SymbolsFollowTheChosenAlternative()
     {
-        // 打った対になる記号の表記は案によって違う ("botと"・”ぼっと”) ので、案を選び直したら記号もその案の表記になる
+        // 打った対になる記号の表記は案によって違う ({botと}・｛ぼっと｝) ので、案を選び直したら記号もその案の表記になる
         foreach (var (keys, expected) in new[]
         {
-            ("\"botto\"", "”ぼっと”"),
             ("{botto}", "｛ぼっと｝"),
-            ("\"dottonetto\"", "\"dotとねっと\""),
+            ("{dottonetto}", "{dotとねっと}"),
             ("{botto}kyou{botto}", "{botと}今日｛ぼっと｝"),
-            ("\"botto\"kyou\"botto\"", "\"botと\"今日”ぼっと”"),
         })
         {
             var k = new Keyboard();
@@ -1406,9 +1404,9 @@ public static class IssueReproTests
         var p = new Keyboard(converter: BottoConverter());
         p.Type("\"kyouhabotto\"botto ");
         while (p.Host.View!.SelectedClause > 0) p.Press(VirtualKeys.Left);
-        for (var i = 0; i < 10 && p.Host.View!.Clauses![0] != "\""; i++) p.Press(VirtualKeys.Down);
+        for (var i = 0; i < 10 && p.Host.View!.Clauses![0] != "＂"; i++) p.Press(VirtualKeys.Down);
         p.Type("\n");
-        Assert.Equal("\"今日はbotと\"botと", p.Host.Document);
+        Assert.Equal("＂今日はbotと＂botと", p.Host.Document);
     }
 
     [Fact]
