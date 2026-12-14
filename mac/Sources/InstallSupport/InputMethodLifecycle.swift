@@ -140,9 +140,11 @@ func stopInputMethod(at requestedURL: URL, reference: URL, stateFile: URL?, manu
         }
     }
     let deadline = ProcessInfo.processInfo.systemUptime + 10
+    // ワークアラウンド: 終了前に取っておいた NSRunningApplication の isTerminated は、プロセスが終了して
+    // 一覧から消えた後も 10 秒以上 false のまま残ることがある (macOS 27.2.1)。
+    let pids = (applications + remaining).map(\.processIdentifier)
     func stopped() -> Bool {
-        applications.allSatisfy(\.isTerminated) && remaining.allSatisfy(\.isTerminated)
-            && matchingApplications(url, bundleID: id).isEmpty
+        pids.allSatisfy { kill($0, 0) == -1 && errno == ESRCH } && matchingApplications(url, bundleID: id).isEmpty
     }
     while !stopped(), ProcessInfo.processInfo.systemUptime < deadline {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
