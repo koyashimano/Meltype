@@ -40,8 +40,12 @@ internal sealed record CompositionEnv(CompositionDetector Detector, ConversionSe
 
     internal CompositionEnv WaitingForInput() => LateResults ? this with { Deadline = Deadline.After(Time, InputBudget) } : this;
 
-    /// <summary>ライブ変換では待たない。後から結果を受け取れないフロントは、今までどおり待つ。</summary>
-    internal CompositionEnv WithoutWaiting() => LateResults ? this with { Deadline = Deadline.Expired } : this;
+    /// <summary>
+    /// ライブ変換の答えを待たず (<see cref="ConversionEnv.LiveDeadline"/>)、届いている答えのみで、ふつうは見えている表示を読む env。
+    /// Mac は打つたびにライブ変換の答えを LiveDeadline まで待つ。F6〜F10・Esc の一段戻しの「見た目が変わるか」の比較や、
+    /// F6〜F8 のかなの学習・確定のログに残す文節でも待つと、待つ間に届いた見えていない答えを使ってしまう。
+    /// </summary>
+    internal CompositionEnv WithoutLiveWait() => this with { LiveDeadline = Deadline.Expired };
 
     /// <summary>
     /// 英数状態で打ち始めた文字がローマ字 (日本語) かを判定する。null なら英数状態では判定しない。
@@ -72,9 +76,6 @@ internal sealed record CompositionEnv(CompositionDetector Detector, ConversionSe
     /// 確定し直すと元の文字が残ったまま書き足されてしまう (api → apiあぴ) ので、確定し直さない。
     /// </summary>
     public bool CanDeleteBackward { get; init; } = true;
-
-    /// <summary>出来事を処理する時刻 (ミリ秒)。</summary>
-    public long NowMs { get; init; }
 
     /// <summary>漢字かな交じりの文の読み (再変換)。分からなければ null。</summary>
     public Func<string, string?> ReadingOf { get; init; } = _ => null;

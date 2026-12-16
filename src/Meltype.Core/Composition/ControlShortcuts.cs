@@ -51,7 +51,7 @@ internal static class ControlShortcuts
             // Control + ; は F10 と違い、続けて押しても大文字・小文字を切り替えず、打ったままの半角英数にする。
             if (mac == HalfWidthAsTyped)
             {
-                CompositionLifecycle.StopConverting(state, FormKeys.WithMode(withInput, DisplayMode.HalfWidthAlphanumeric) with { ModeByKey = true });
+                CompositionLifecycle.StopConverting(state, FormKeys.WithMode(withInput, env, DisplayMode.HalfWidthAlphanumeric) with { ModeByKey = true });
                 return null;
             }
             vk = mac;
@@ -110,7 +110,7 @@ internal static class ControlShortcuts
     private static int HalfWidthKey(CompositionScene.WithInput scene, CompositionEnv env)
     {
         var shown = scene is CompositionScene.Converting { Conversion.SelectedClause: var selected }
-            ? selected.Text : LiveConversion.CurrentDisplay(scene.Input.Text, env, final: false);
+            ? selected.Text : LiveConversion.CurrentDisplay(scene.Input.Text, env.WithoutLiveWait(), final: false);
         // 半角カタカナにある記号 (。「」、・) もかなとして見る。見ないと、句読点を含むかな (そうですね。) が半角英数 (soudesune.) になる
         return shown.Length > 0 && shown.All(c => Libraries.Chars.KanaChars.IsHiraganaOrLongMark(c) ||
             Libraries.Chars.KanaChars.IsKatakana(c) || c is '。' or '「' or '」' or '、' or '・' or >= '｡' and <= 'ﾟ') ? VirtualKeys.F8 : VirtualKeys.F10;
