@@ -17,7 +17,6 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
     private readonly object _gate = new();
     // 変換の結果の控えと、その回数を守る。Mozc の応答を待つ間は持たない (_gate の中で取ってよい。逆は取らない)
     private readonly object _resultsGate = new();
-    private readonly Dictionary<string, IReadOnlyList<string>> _candidates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<(string Reading, IReadOnlyList<string> Candidates, bool UserWord)>?> _conversions = new(StringComparer.Ordinal);
     // 控えを捨てた回数 (_resultsGate の中で読み書きする)。待っている間に捨てられた答えを、頼み直すために見る
     private long _cacheClears;
@@ -36,8 +35,6 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
     // 性能の計測用の回数と時間 (--perf)。ロックの中で数えるだけなので、ふだんの入力は遅くならない
     private long _requests;
     private long _cacheHits;
-    private long _candidateRequests;
-    private long _candidateCacheHits;
     private long _helperCalls;
     private long _helperTicks;
 
@@ -66,7 +63,6 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
 
     /// <summary>
     /// Convert と同じ文節と、この変換で受け取った文節ごとの候補。
-    /// 候補の控え (Candidates) は、ほかの変換や覚えさせたときに捨てられることがあるので使わない。
     /// 前の文脈 (request.Before) は Mozc に渡さない (Mozc の文脈はいつも空)。Mozc は前の文字列のうち最後の英数字の語しか文脈にせず、
     /// それも後ろのかなを付属語にしない (python + なら → 奈良) ので、英数字の語は読みに入れて頼む (Conversion の EngineClauses.EngineRequest)。
     /// </summary>
@@ -81,9 +77,14 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
     internal IReadOnlyList<(ConversionClause Clause, IReadOnlyList<string> Candidates)>? ConvertWithCandidatesNow(string hiragana) =>
         WithCandidates(Request("", hiragana));
 
-    /// <summary>answer を、文節ごとの候補を 1 つずつ選んでつなげて作れるか (前の文脈なし)。答えなかったら null。Mozc が答えるまで待つので、入力スレッドでは呼ばない。</summary>
-    internal bool? IsBuiltFromCandidatesNow(string hiragana, string answer) =>
-        ConvertWithCandidatesNow(hiragana) is { } clauses ? Align(clauses, answer) is not null : null;
+    /// <summary>answer を、文節ごとの候補を 1 つずつ選んでつなげて作れるか (<see cref="BuildNow"/>。区切りを変えて作れるものも含む)。答えなかったら null。Mozc が答えるまで待つので、入力スレッドでは呼ばない。</summary>
+    internal bool? IsBuiltFromCandidatesNow(string hiragana, string answer) => BuildNow(hiragana, answer) switch
+    {
+        ClauseBuild.Built => true,
+        ClauseBuild.Unbuildable => false,
+        ClauseBuild.Unanswered => null,
+        _ => throw new UnreachableException(),
+    };
 
     /// <summary>
     /// text を、文節ごとに候補を 1 つずつ選んでつなげて作れるなら、文節の区切りはそのままで、選んだ候補を文字列にした文節の並び。
@@ -93,8 +94,7 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
     /// </summary>
     internal static IReadOnlyList<ConversionClause>? Align(IReadOnlyList<(ConversionClause Clause, IReadOnlyList<string> Candidates)> clauses, string text)
     {
-        var lists = clauses.Select(c => (c.Candidates.Contains(c.Clause.Text) ? c.Candidates : [c.Clause.Text, .. c.Candidates])
-            .Select(candidate => TextChars.NormalizeHalfWidth(candidate, c.Clause.Reading)).ToList()).ToList();
+        var lists = clauses.Select(Choices).ToList();
         var chosen = new string[clauses.Count];
         var dead = new HashSet<(int Clause, int Position)>();
         return Fill(0, 0) ? clauses.Select((c, i) => new ConversionClause(c.Clause.Reading, chosen[i]) { Candidates = c.Candidates }).ToList() : null;
@@ -106,12 +106,7 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
             if (dead.Contains((clause, position))) return false;
             foreach (var candidate in lists[clause])
             {
-                if (candidate.Length == 0 || position + candidate.Length > text.Length) continue;
-                var reading = clauses[clause].Clause.Reading;
-                var matches = reading.Any(char.IsAsciiLetterOrDigit)
-                    ? TextChars.NormalizeHalfWidth(text.Substring(position, candidate.Length), reading) == candidate
-                    : text.AsSpan(position, candidate.Length).SequenceEqual(candidate);
-                if (!matches) continue;
+                if (!Matches(text, position, candidate, clauses[clause].Clause.Reading)) continue;
                 if (!Fill(clause + 1, position + candidate.Length)) continue;
                 chosen[clause] = candidate;
                 return true;
@@ -121,28 +116,91 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
         }
     }
 
+    /// <summary>文節で選べる文字列 (<see cref="Align"/> が text と比べる形)。</summary>
+    private static List<string> Choices((ConversionClause Clause, IReadOnlyList<string> Candidates) c) =>
+        (c.Candidates.Contains(c.Clause.Text) ? c.Candidates : [c.Clause.Text, .. c.Candidates])
+            .Select(candidate => TextChars.NormalizeHalfWidth(candidate, c.Clause.Reading)).ToList();
+
+    /// <summary>text の position 文字目から candidate が続くか (<see cref="Align"/> の比べ方)。</summary>
+    private static bool Matches(string text, int position, string candidate, string reading) =>
+        candidate.Length > 0 && position + candidate.Length <= text.Length && (reading.Any(char.IsAsciiLetterOrDigit)
+            ? TextChars.NormalizeHalfWidth(text.Substring(position, candidate.Length), reading) == candidate
+            : text.AsSpan(position, candidate.Length).SequenceEqual(candidate));
+
+    // BuildNow が文節の幅を Mozc の幅から変える文字数の上限と、幅を変える文節の数の上限。
+    // 幅を 1 つ試すたびに Mozc に 1 回 (その幅の読みの変換) 頼み、幅が決まったら残りの読みの変換をもう 1 回頼む
+    private const int MaxWidthChange = 3, MaxResizedClauses = 3;
+
+    /// <summary>
+    /// answer を、Mozc の文節ごとの候補を 1 つずつ選んでつなげて作れるなら、その文節の並び (候補つき。前の文脈なし)。
+    /// 作れなければ <see cref="ClauseBuild.Unbuildable"/>、途中の変換 (最初の変換か、幅を変えた部分の変換) に Mozc が答えなければ <see cref="ClauseBuild.Unanswered"/>。
+    /// 文節の区切りは、作れる所までは Mozc の区切りのまま使う。answer の続きを候補に持たない文節に当たったら、その文節の読みを Mozc の幅の近くで切った部分だけを
+    /// Mozc に変換させて、answer の続きを作れる幅を探す。幅が決まったら、残りの読みを Mozc に変換させて続ける (残りの区切りは Mozc が決める)。
+    /// Mozc の区切りと答えの区切りが違う (ひるどきに を 昼時に と 昼|どきに) ときも、Mozc の候補にある語だけで作る。
+    /// Mozc が答えるまで待つので、入力スレッドでは呼ばない。
+    /// </summary>
+    internal ClauseBuild BuildNow(string hiragana, string answer)
+    {
+        var built = new List<ConversionClause>();
+        var offset = 0;
+        var position = 0;
+        var resized = 0;
+        // 読みの offset 文字目から後ろを Mozc が変換した文節のうち、まだ使っていないもの
+        IEnumerable<(ConversionClause Clause, IReadOnlyList<string> Candidates)>? rest = null;
+        while (true)
+        {
+            if (offset == hiragana.Length) return position == answer.Length ? new ClauseBuild.Built(built) : new ClauseBuild.Unbuildable();
+            if (rest is null)
+            {
+                if (Request("", hiragana[offset..]) is not { } segments) return new ClauseBuild.Unanswered();
+                rest = WithCandidates(segments) ?? [];
+            }
+            if (rest.ToList() is not [var first, ..] clauses) return new ClauseBuild.Unbuildable();
+            if (Align(clauses, answer[position..]) is { } aligned) return new ClauseBuild.Built([.. built, .. aligned]);
+            IReadOnlyList<ConversionClause>? next = Longest([first]) is { } same ? same : null;
+            if (next is not null) rest = clauses.Skip(1);
+            else
+            {
+                // 答えの続きを候補に持たない文節は、読みを切る幅を変えて、その部分だけを変換させて探す
+                if (++resized > MaxResizedClauses) return new ClauseBuild.Unbuildable();
+                foreach (var width in Trials(first.Clause.Reading.Length, hiragana.Length - offset))
+                {
+                    if (Request("", hiragana.Substring(offset, width)) is not { } segments) return new ClauseBuild.Unanswered();
+                    if (WithCandidates(segments) is { } part && Longest(part) is { } found)
+                    {
+                        next = found;
+                        break;
+                    }
+                }
+                if (next is null) return new ClauseBuild.Unbuildable();
+                rest = null;
+            }
+            built.AddRange(next);
+            offset += next.Sum(c => c.Reading.Length);
+            position += next.Sum(c => c.Text.Length);
+        }
+
+        // 文節の並び (読みの一部を変換したもの) で作れる、answer の続きのうちいちばん長いもの
+        IReadOnlyList<ConversionClause>? Longest(IReadOnlyList<(ConversionClause Clause, IReadOnlyList<string> Candidates)> part)
+        {
+            for (var length = answer.Length - position; length > 0; length--)
+                if (Align(part, answer.Substring(position, length)) is { } aligned) return aligned;
+            return null;
+        }
+
+        // 試す幅: Mozc の幅に近い順 (同じ近さなら短い方から)。1 文字から残りの読みの長さまで
+        static IEnumerable<int> Trials(int width, int remaining)
+        {
+            for (var distance = 1; distance <= MaxWidthChange; distance++)
+                foreach (var candidate in new[] { width - distance, width + distance })
+                    if (candidate >= 1 && candidate <= remaining) yield return candidate;
+        }
+    }
+
     private static List<(ConversionClause Clause, IReadOnlyList<string> Candidates)>? WithCandidates(List<(string Reading, IReadOnlyList<string> Candidates, bool UserWord)>? segments) =>
         segments is { Count: > 0 }
             ? segments.Select(s => (new ConversionClause(s.Reading, (s.Candidates.Count > 0 ? s.Candidates[0] : null) ?? s.Reading) { UserWord = s.UserWord }, s.Candidates)).ToList()
             : null;
-
-    /// <summary>読みの変換候補 (多い順)。直前の変換で同じ読みの文節があればその候補、無ければその読みだけで変換する (deadline まで待つ)。</summary>
-    public IReadOnlyList<string> Candidates(string reading, Deadline deadline)
-    {
-        lock (_resultsGate)
-        {
-            _candidateRequests++;
-            if (_candidates.TryGetValue(reading, out var cached))
-            {
-                _candidateCacheHits++;
-                return cached;
-            }
-        }
-        var segments = Query("", reading, deadline);
-        if (segments is null) return [];
-        // 1 文節ならその候補。複数の文節に分かれたなら、最初の候補をつなげたものだけ。
-        return segments.Count == 1 ? segments[0].Candidates : [string.Concat(segments.Select(s => (s.Candidates.Count > 0 ? s.Candidates[0] : null) ?? s.Reading))];
-    }
 
     /// <summary>
     /// Mozc のユーザー辞書を、words の語 (読み・語・品詞名) で入れ替える。入れ替えて変換に使えるようになったら true。
@@ -261,7 +319,6 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
                 _requests++;
                 _cacheHits++;
             }
-            foreach (var (segmentReading, candidates, _) in result ?? []) _candidates[segmentReading] = candidates;
             return true;
         }
     }
@@ -306,8 +363,6 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
                 if (_conversions.TryGetValue(key, out var known))
                 {
                     _cacheHits++;
-                    // 候補の控えは「直前の変換」のものを使うので、使い回したときも控えを入れ直す
-                    foreach (var (segmentReading, candidates, _) in known ?? []) _candidates[segmentReading] = candidates;
                     return known;
                 }
             }
@@ -317,24 +372,17 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
             foreach (var (segmentReading, found, userWord) in answer)
             {
                 if (segmentReading.Length == 0) continue;
-                var candidates = found.Where(c => c.Length > 0).Distinct().ToList();
-                segments.Add((segmentReading, candidates, userWord));
-                lock (_resultsGate)
-                {
-                    if (_candidates.Count > 512) _candidates.Clear();
-                    _candidates[segmentReading] = candidates;
-                }
+                segments.Add((segmentReading, found.Where(c => c.Length > 0).Distinct().ToList(), userWord));
             }
             return Remember(key, segments);
         }
     }
 
-    /// <summary>候補の控えと変換の結果の控えを捨てる (前の入力の控えを次の入力に持ち越さない。テストで文ごとに使う)。</summary>
+    /// <summary>変換の結果のキャッシュを捨てる (前の入力のキャッシュを次の入力に持ち越さない。テストで文ごとに使う)。</summary>
     public void ClearCache()
     {
         lock (_resultsGate)
         {
-            _candidates.Clear();
             _conversions.Clear();
             _cacheClears++;
         }
@@ -348,7 +396,7 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
             var workingSet = _engine.WorkingSet;
             lock (_resultsGate)
             {
-                return new MozcStatistics(_requests, _cacheHits, _candidateRequests, _candidateCacheHits, _helperCalls,
+                return new MozcStatistics(_requests, _cacheHits, _helperCalls,
                     Stopwatch.GetElapsedTime(0, _helperTicks), workingSet);
             }
         }
@@ -387,8 +435,7 @@ internal sealed class MozcConverter : IKanjiConverter, IDisposable
 }
 
 /// <summary>
-/// MozcConverter の計測値 (起動してからの合計)。Requests / CacheHits は変換、CandidateRequests / CandidateCacheHits は候補の一覧、
+/// MozcConverter の計測値 (起動してからの合計)。Requests / CacheHits は変換、
 /// HelperCalls / HelperTime は Mozc とのやり取り (変換・逆変換)、HelperWorkingSet は Mozc の使っているメモリ (起動していなければ 0)。
 /// </summary>
-internal readonly record struct MozcStatistics(long Requests, long CacheHits, long CandidateRequests, long CandidateCacheHits,
-    long HelperCalls, TimeSpan HelperTime, long HelperWorkingSet);
+internal readonly record struct MozcStatistics(long Requests, long CacheHits, long HelperCalls, TimeSpan HelperTime, long HelperWorkingSet);

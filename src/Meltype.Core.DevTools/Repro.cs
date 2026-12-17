@@ -257,7 +257,7 @@ internal static class Checks
                 case Input.Reading(var reading):
                     {
                         // 分野の辞書の語 (domain-*.txt) も、変換の候補の一覧の後ろに出るので含める
-                        var found = candidates.Lookup(reading).Concat(mozc?.Candidates(reading, Conversion.Engines.Deadline.Unbounded) ?? []).Concat(candidates.LookupDomain(reading)).Distinct().ToList();
+                        var found = candidates.Lookup(reading).Concat(Conversion.ClauseCandidates.AnswerCandidates(mozc?.ConvertClauses(reading, null))).Concat(candidates.LookupDomain(reading)).Distinct().ToList();
                         results.Add(new(typed, expected, "候補", string.Join(" ", found.Take(12)), found.Contains(expected)));
                         break;
                     }
@@ -322,9 +322,10 @@ internal sealed class Henkan
     {
         _mozc = new(() => judgeOnly ? null : WithBuiltInPhrases(new Conversion.Engines.MozcConverter(new Conversion.Engines.MozcServer(MozcServerPath.Find(), ProfileDirectory))));
         _zenzai = new(() =>
+            // Zenzai の答えは Mozc の候補で確かめるので、Mozc が無い (--judge-only) なら使わない
             Environment.GetEnvironmentVariable("MELTYPE_ZENZAI_SERVER") is { Length: > 0 } server &&
-            Environment.GetEnvironmentVariable("MELTYPE_ZENZAI_MODEL") is { Length: > 0 } model
-                ? new Conversion.Engines.ZenzaiConverter(server, model, Conversion.Engines.ZenzaiConverter.ServerRecords(Meltype.Config.AppPaths.DataDirectory), ZenzaiTimeoutMs, mozc: _mozc.Value)
+            Environment.GetEnvironmentVariable("MELTYPE_ZENZAI_MODEL") is { Length: > 0 } model && _mozc.Value is { } mozc
+                ? new Conversion.Engines.ZenzaiConverter(server, model, Conversion.Engines.ZenzaiConverter.ServerRecords(Meltype.Config.AppPaths.DataDirectory), mozc, ZenzaiTimeoutMs)
                 : null);
     }
 
@@ -395,8 +396,7 @@ internal sealed class Henkan
     {
         // アプリと同じく Mozc と Zenzai を合わせた変換エンジンを使う。答えが届くまで待つ (LateResults にしない)
         var converter = _mozc.Value is { } engine ? new Conversion.Engines.HybridConverter(engine, zenzai ? () => _zenzai.Value : null) : null;
-        return new(live: true, history: history, converter: converter is null ? null : converter,
-            moreCandidates: converter is null ? null : reading => converter.Candidates(reading, Conversion.Engines.Deadline.Unbounded),
+        return new(live: true, history: history, converter: converter,
             userDictionary: new Meltype.Dictionary.UserDictionary(null), languages: languages, translations: _translations.Value)
         { Private = true };
     }

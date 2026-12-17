@@ -79,12 +79,11 @@ public static class UtilityConversionTests
     public static void ChoiceInAJoinedClause_IsUsedNextTime()
     {
         // 変換エンジンが分けた文節 (じこうの|あいさつ) を 1 つにまとめても、選び直した普通の候補は次の変換で先頭になる (#1716 のレビュー)
-        var converter = new SplitConverter(new() { ["じこうのあいさつ"] = [new("じこうの", "時候の"), new("あいさつ", "挨拶")] });
+        var converter = new SplitConverter(new() { ["じこうのあいさつ"] = [new("じこうの", "時候の"), new("あいさつ", "挨拶") { Candidates = ["挨拶", "あいさつ"] }] });
         var history = new ConversionHistory(null);
-        IReadOnlyList<string> More(string reading) => reading == "じこうのあいさつ" ? ["時候のあいさつ"] : [];
-        Choose(new Keyboard(converter: converter, history: history, moreCandidates: More, now: () => Tuesday), "jikounoaisatu", "時候のあいさつ");
+        Choose(new Keyboard(converter: converter, history: history, now: () => Tuesday), "jikounoaisatu", "時候のあいさつ");
         Assert.Equal("時候のあいさつ", history.Get("じこうのあいさつ"), "普通の候補は覚える");
-        var next = new Keyboard(converter: converter, history: history, moreCandidates: More, now: () => Tuesday);
+        var next = new Keyboard(converter: converter, history: history, now: () => Tuesday);
         next.Type("jikounoaisatu ");
         Assert.Equal("時候のあいさつ", next.Host.View!.Candidates[next.Host.View.SelectedIndex], string.Join(",", next.Host.View.Candidates));
         Assert.True(next.Host.View.Candidates.Contains("晩秋の候"), "ユーティリティの候補も出る");
@@ -243,10 +242,10 @@ public static class UtilityConversionTests
         foreach (var phrase in new[] { "ひとくち", "ひとつき", "ひととき", "ひとめ", "かねとひと", "いしとき", "にほんにいく", "きのうにいった",
             "きにかける", "ひにかける", "めにみる", "てにいれる", "みみにいれる", "こころにきめる", "かいにいく", "やまにのぼる", "かわにいく", "いしにかく" })
             Assert.True(Kanji(phrase).Count == 0, phrase);
-        // よく使う語 (readings.txt) とカタカナ語は、どれも呼び名の並びにならない。なれば、普通の変換が漢字の候補に置き換わる
-        foreach (var name in new[] { "readings.txt", "readings-extra.txt", "katakana.txt" })
+        // よく使う語 (readings.txt と語の辞書の読み) とカタカナ語は、どれも呼び名の並びにならない。なれば、普通の変換が漢字の候補に置き換わる
+        foreach (var (name, text) in new[] { ("よく使う語", Detection.CommonReadings.ReadText()), ("katakana.txt", Libraries.Lexicon.DictionarySource.ReadEmbedded("katakana.txt")) })
         {
-            var words = Libraries.Lexicon.DictionarySource.DataLines(Libraries.Lexicon.DictionarySource.ReadEmbedded(name)).Select(l => l.Split('\t')[0]);
+            var words = Libraries.Lexicon.DictionarySource.DataLines(text).Select(l => l.Split('\t')[0]);
             Assert.Equal("", string.Join(",", words.Where(w => Kanji(w).Count > 0).Take(10)), name);
         }
     }

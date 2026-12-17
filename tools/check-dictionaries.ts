@@ -19,6 +19,18 @@ const coreTokens = (line: string): string[] =>
 
 type Problem = string | null;
 type Format = (line: string) => Problem[];
+
+/**
+ * カタカナだけで書いた名前の読み。名前がカタカナ・数字・ハイフン・中黒だけのとき、
+ * カタカナをひらがなにしてハイフンと中黒を除いたものを返す。それ以外の名前は null。
+ * 数字の位置や長音まで名前から決まるので、読みが名前と食い違っていれば打っても引けない。
+ */
+function kanaReadingOf(name: string): string | null {
+  if (!/^[ァ-ヺー・0-9-]+$/.test(name)) return null;
+  return name
+    .replace(/[ァ-ヺ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[・-]/g, "");
+}
 interface Config {
   format: Format;
   commentAt?: (line: string) => number;
@@ -106,6 +118,12 @@ const dictionaries: Record<string, Config> = {
       /^[a-z]+$/.test(w) ? null : `「${w}」が小文字のローマ字でない`,
     ),
   },
+  "keigo-words.txt": {
+    format: tabbed(2, 9, ([reading]) => [
+      hiragana.test(reading) ? null : `読み「${reading}」がひらがなでない`,
+    ]),
+    keysOf: (line) => [[line.split("\t")[0]!, line]],
+  },
   "chemical-elements.txt": {
     format: tabbed(3, 3, ([reading, symbol, weight]) => [
       hiragana.test(reading) ? null : `読み「${reading}」がひらがなでない`,
@@ -158,7 +176,7 @@ const dictionaries: Record<string, Config> = {
   // 配列<Tab>打つキー<Tab>かな (かな配列の表)。打つキーは刻印の 1 文字・L・R を空白 (並び) か + (同時) でつなぐ
   "kana-layouts.txt": {
     format: tabbed(3, 3, ([layout, keys, kana]) => [
-      /^[A-Z][A-Za-z]+$/.test(layout)
+      /^[A-Z][A-Za-z0-9]+$/.test(layout)
         ? null
         : `配列「${layout}」が KanaLayout の名前でない`,
       /^([1-90\-^\\a-z@[;:\],./_LR])([ +][1-90\-^\\a-z@[;:\],./_LR])*$/.test(
@@ -212,12 +230,6 @@ const dictionaries: Record<string, Config> = {
       [...reading].length >= 3 ? null : `読み「${reading}」が 3 文字より短い`,
     ]),
   },
-  "readings-extra.txt": {
-    format: tabbed(1, 2, ([reading]) => [
-      hiragana.test(reading) ? null : `読み「${reading}」がひらがなでない`,
-      [...reading].length >= 2 ? null : `読み「${reading}」が 2 文字より短い`,
-    ]),
-  },
   // 通貨コード<Tab>1 ユーロあたりのレート (tools/make-exchange-rates.ts で作る。日付は「# 日付:」の行)
   "exchange-rates.txt": {
     format: tabbed(2, 2, ([code, rate]) => [
@@ -243,6 +255,35 @@ const dictionaries: Record<string, Config> = {
     format: tabbed(1, 1, ([reading]) => [
       hiragana.test(reading) ? null : `読み「${reading}」がひらがなでない`,
     ]),
+  },
+  "chemical-compounds.txt": {
+    format: tabbed(5, 5, ([reading, name, formula, kind, source]) => {
+      const kanaReading = kanaReadingOf(name);
+      return [
+        /^[ぁ-ゖー゛゜ゔ0-9A-Za-z]+$/.test(reading)
+          ? null
+          : `物質名の読み「${reading}」がひらがな・数字・英字でない`,
+        name.length > 0 ? null : "日本語名が無い",
+        formula.length > 0 ? null : "化学式が無い",
+        ["MW", "FW", "-"].includes(kind)
+          ? null
+          : `質量種別「${kind}」が MW・FW・- でない`,
+        source === "-" ||
+        /^https:\/\/(pubchem\.ncbi\.nlm\.nih\.gov\/compound\/\d+|www\.wikidata\.org\/wiki\/Q\d+)$/.test(
+          source,
+        )
+          ? null
+          : `出典「${source}」が PubChem の CID か Wikidata の QID の URL でも - でもない`,
+        kanaReading === null || kanaReading === reading
+          ? null
+          : `名前「${name}」の読みは「${kanaReading}」`,
+      ];
+    }),
+    commentAt: (line) => (line.startsWith("#") ? 0 : -1),
+    keysOf: (line) => {
+      const [reading, , formula] = line.split("\t");
+      return [[reading!, formula!]];
+    },
   },
   // 漢字<Tab>要素 要素 … (tools/make-kanji-parts.ts で作る)
   "kanji-parts.txt": {
@@ -289,13 +330,17 @@ function words(check: (word: string) => Problem): Format {
 }
 
 /** 最初の min 個の欄があるタブ区切りの欄 */
-type Fields<Min extends 1 | 2 | 3> = Min extends 1
+type Fields<Min extends 1 | 2 | 3 | 4 | 5> = Min extends 1
   ? [string, ...string[]]
   : Min extends 2
     ? [string, string, ...string[]]
-    : [string, string, string, ...string[]];
+    : Min extends 3
+      ? [string, string, string, ...string[]]
+      : Min extends 4
+        ? [string, string, string, string, ...string[]]
+        : [string, string, string, string, string, ...string[]];
 
-function tabbed<Min extends 1 | 2 | 3>(
+function tabbed<Min extends 1 | 2 | 3 | 4 | 5>(
   min: Min,
   max: number,
   check: (fields: Fields<Min>) => Problem[],

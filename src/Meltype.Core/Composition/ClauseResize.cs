@@ -91,10 +91,11 @@ internal static class ClauseResize
         clauses.Insert(selected + 1, Reconvert(input, clauses, conversion, env, selected + 1, whole.Reading[length..], quick: true));
         // ほかの文節は前の変換と同じものなので、新しい 2 つの文節のみ打った英字を入れる。残りの読みの文節には、区切りを動かしたときと同じ候補を追加する
         // 変換エンジンの答えは、読み全体の答えを残さず、縮めた読みのものにする。ShorterCandidates は読みの長さごとに変換エンジンの答えを先に返すので、その長さの最初の候補。
+        // 読み全体の候補の一覧 (EngineCandidates) も残さない (区切りを変えた文節と同じく、一覧を作り直すときは縮めた読みで変換する)
         // 短い候補は日本語の文節にのみ出すので、whole は日本語の文節
         var expansion = conversion.Expansions[whole];
         var engine = expansion.Candidates.First(c => expansion.Lengths.GetValueOrDefault(c) == length);
-        Clause part = (Clause.Japanese)whole with { Reading = whole.Reading[..length], EngineAnswer = engine };
+        Clause part = (Clause.Japanese)whole with { Reading = whole.Reading[..length], EngineAnswer = engine, EngineCandidates = null };
         clauses[selected] = part;
         var raws = Raws(input, clauses, env);
         var rest = ClauseCandidates.WithTypedCandidates(input.Text, env, clauses[selected + 1] with { Raw = raws?[selected + 1] });

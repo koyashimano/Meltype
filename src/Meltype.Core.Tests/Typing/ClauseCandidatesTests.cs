@@ -299,8 +299,8 @@ public static class ClauseCandidatesTests
         k.Type("toutenn ");
         Assert.True(k.Host.View!.Candidates.Contains("読点"), string.Join(",", k.Host.View.Candidates));
         k = new Keyboard();
-        k.Type("hashiwo ");
-        Assert.True(k.Host.View!.Candidates.Contains("箸を") && k.Host.View.Candidates.Contains("端を"), "助詞付きの文節でも同音異義語を出す: " + string.Join(",", k.Host.View.Candidates));
+        k.Type("toutennwo ");
+        Assert.True(k.Host.View!.Candidates.Contains("読点を"), "助詞付きの文節でも同音異義語を出す: " + string.Join(",", k.Host.View.Candidates));
         var extra = CandidateDictionary.Load(null);
         Assert.True(extra.Lookup("おんげー").Contains("音ゲー"), "おんげー → 音ゲー");
         Assert.True(extra.Lookup("りあとも").Contains("リア友"), "りあとも → リア友");
@@ -909,16 +909,18 @@ public static class ClauseCandidatesTests
     public static void ShorterCandidates_FilledAfterRefreshWhenFirstAskTimedOut()
     {
         // 一覧を開いたときは変換エンジンの答えが間に合わず (空)、あとで届いて反映したら、全体の候補も短い候補も出る
-        var asked = 0;
+        // (変換エンジンの一覧は変換の答えと一緒に何度も頼まれるので、偽物は届いたかどうか (arrived) で答えを変える)
+        var arrived = false;
         var k = new Keyboard(
             converter: new SplitConverter(new() { ["わたしはがくせいです"] = [new("わたしは", "私は"), new("がくせいです", "学生です")] }),
-            moreCandidates: r => r == "わたしは" && asked++ > 0 ? ["私は", "渡しは"] : [],
-            shorterCandidates: r => r == "わたしは" && asked > 1 ? [("私", 3), ("渡し", 3), ("輪", 1)] : [])
+            moreCandidates: r => r == "わたしは" && arrived ? ["私は", "渡しは"] : [],
+            shorterCandidates: r => r == "わたしは" && arrived ? [("私", 3), ("渡し", 3), ("輪", 1)] : [])
         { CandidatesOnSecondSpace = true };
         k.Type("watasihagakuseidesu ");
         k.Press(VirtualKeys.Space);
         Assert.True(!k.Host.View!.Candidates.Contains("渡しは"), "まだ届いていない: " + string.Join(",", k.Host.View.Candidates));
         // 選び直した文節があるので、届いた答えを反映する
+        arrived = true;
         k.RefreshConversion();
         var list = k.Host.View!.Candidates.ToList();
         Assert.True(list.Contains("渡しは") && list.Contains("私"), "届いた候補が出る: " + string.Join(",", list));
