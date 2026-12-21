@@ -468,7 +468,7 @@ internal sealed partial class MozcServer(string serverPath, string profileDirect
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or ArgumentException || Config.DataFile.IsFileError(ex))
         {
-            // 実行ファイルを動かせない (権限が無い・壊れている)・起動してすぐ終わった (Windows) か、プロファイルのフォルダを作れない
+            // 実行ファイルを動かせない (権限が無い・壊れている) か、プロファイルのフォルダを作れない
             Diagnostics.Log.Warn($"Mozc を起動できませんでした: {ex.Message}");
             return false;
         }

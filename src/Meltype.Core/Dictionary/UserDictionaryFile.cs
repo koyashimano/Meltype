@@ -38,9 +38,9 @@ public static class UserDictionaryFile
                 continue;
             }
             var reading = KanaChars.ToHiragana(fields[0].Trim());
-            var word = fields[1].Trim();
+            var word = fields[1];
             // 語の途中の CR・ESC などは確定するとアプリにキー操作として届くので、制御文字を含む語は取り込まない
-            if (reading.Length < UserDictionary.MinRegisteredReadingLength || word.Length == 0 || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word))
+            if (reading.Length < UserDictionary.MinRegisteredReadingLength || string.IsNullOrWhiteSpace(word) || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word))
             {
                 skipped++;
                 continue;
@@ -103,10 +103,10 @@ public static class UserDictionaryFile
     /// </summary>
     internal static UserWord? MacWord(string? shortcut, string? phrase)
     {
-        // 複数行の定型文と ESC などの制御文字を含む単語は、確定するとアプリにキー操作 (改行は Enter) として届くので飛ばす
+        // 複数行の単語と ESC などの制御文字を含む単語は、確定するとアプリにキー操作 (改行は Enter) として届くので飛ばす
         var reading = KanaChars.ToHiragana(shortcut?.Trim() ?? "");
-        var word = phrase?.Trim() ?? "";
-        if (reading.Length < UserDictionary.MinRegisteredReadingLength || word.Length == 0 || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word)) return null;
+        var word = phrase ?? "";
+        if (reading.Length < UserDictionary.MinRegisteredReadingLength || string.IsNullOrWhiteSpace(word) || !reading.All(IsReadingChar) || !TextChars.IsOneLine(word)) return null;
         return new UserWord(reading, word);
     }
 
@@ -145,5 +145,6 @@ public static class UserDictionaryFile
         }
     }
 
-    private static bool IsReadingChar(char c) => c is >= 'ぁ' and <= 'ゖ' or 'ー' or 'ゔ' or '・' or >= '0' and <= '9' or >= 'a' and <= 'z' or >= 'A' and <= 'Z';
+    // 半角は英数字のほか記号も読みにできる (Meltype の userdict.txt の ;ty)
+    private static bool IsReadingChar(char c) => c is >= 'ぁ' and <= 'ゖ' or 'ー' or 'ゔ' or '・' or > ' ' and <= '~';
 }

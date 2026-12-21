@@ -4,7 +4,6 @@
 using System.Text.Json;
 using Meltype.Composition;
 using Meltype.Config;
-using Meltype.Dictionary;
 
 namespace Meltype.Ime;
 
@@ -13,9 +12,6 @@ public interface IImeEnvironment
 {
     /// <summary>このフロントが Windows のどちらの入力方式 (設定「動作モード」) か。入力方式が 1 つしかない OS では null。</summary>
     InputMode? InputMethod { get; }
-
-    /// <summary>ユーザーが登録した定型文。</summary>
-    SnippetStore Snippets { get; }
 
     /// <summary>クリップボードの文字 (設定 Settings.ClipboardCandidates が ON のときだけ、変換した瞬間に読む)。読めなければ null。</summary>
     string? ClipboardText { get; }
@@ -65,9 +61,6 @@ public sealed class ImeHost
                     CandidatesOnSecondSpace = () => true,
                     LiveConversionWaitMs = MacLiveConversionWaitMs,
                     ShorterCandidates = parts.Conversion.ShorterCandidates,
-                    // 入力モードはすべてのアプリで共有し、アプリの外からも切り替わる。アプリごとに覚えると、
-                    // 入力欄に入り直すたびに、共有のモードを覚えたモードで上書きする
-                    FieldModes = null,
                 },
             }
             : parts;
@@ -80,15 +73,16 @@ public sealed class ImeHost
     /// <summary>1 つの ImeHost で持つ入力欄の数の上限 (TSF では 1 つのスレッドに 1 つなので、ふつうは 1 つ)。</summary>
     private const int MaxSessions = 16;
 
-    // 入力欄ごとの状態。処理は ImeSession の関数が受け取って書き換える
+    // 入力欄ごとの状態。処理は ImeSession が受け取って書き換える
     private readonly Dictionary<string, ImeSessionState> _sessions = [];
     // 応答の状態の世代 (ImeState.Revision)。フロントは同じ ImeHost の応答どうしを比べる
     private long _revision;
 
     public int SessionCount => _sessions.Count;
 
-    /// <summary>JSON の出来事を処理する。読めない・版が違う出来事には、何も受け持たない応答を返す。</summary>
-    public string Handle(string json) => (Parse(json) is { } e ? Handle(e) : Inactive()).ToJson();
+    /// <summary>JSON の出来事を処理する。読めない・版が違う出来事には、何も受け持たない応答を返す。withFacts は、フロントが送れない事実を入力欄に足す。</summary>
+    public string Handle(string json, Func<ImeField, ImeField>? withFacts = null) =>
+        (Parse(json) is { } e ? Handle(withFacts is not null && e.Field is { } field ? e with { Field = withFacts(field) } : e) : Inactive()).ToJson();
 
     /// <summary>JSON の出来事を読む。読めない・要る値が無い・知らない項目や値 (出来事・入力欄の性質の名前) がある出来事なら、警告をログに出して null。</summary>
     public static ImeEvent? Parse(string json)
@@ -154,11 +148,7 @@ public sealed class ImeHost
             // (フロントは変換中の文字をそのまま確定し、キーをアプリに通す)
             if (!active || e is not (ImeEvent.KeyPressed or ImeEvent.ModeToggleRequested or ImeEvent.JapaneseModeSelected or ImeEvent.AlphanumericModeSelected) ||
                 e.Field?.Composing == true || _sessions.Count >= MaxSessions)
-            {
-                // 入力欄に入ったら、前にその入力欄で切り替えたモードにする (切り替えたのは、キーでセッションを作ってから)
-                var open = e is ImeEvent.WithCaret { Caret.FocusEntered: true } && active && InputModes.LearnedMode(env, e.Field) is { } learned ? learned : e.ImeOpen ?? true;
-                return new(ImeStates.InitialState(active, open, current.ForApp(e.Field?.App), ImeFields.IsGame(e.Field), ImeFields.AnnouncesFocus(e), NextRev()), Pass);
-            }
+                return new(ImeStates.InitialState(active, e.ImeOpen ?? true, current, e.Field, ImeFields.AnnouncesFocus(e), NextRev()), Pass);
             session = ImeSession.Create(env);
             _sessions[id] = session;
         }

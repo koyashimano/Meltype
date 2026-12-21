@@ -167,43 +167,35 @@ public static class ControlShortcutsTests
         Assert.Equal("きょう", k.Showing, "ショートカットの後も普通に変換ボックスが使える");
     }
 
-    [Fact]
-    public static void MacControlSemicolonConvertsToHalfWidthAlphanumeric()
-    {
-        var k = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
-        k.Type("toukyou");
-        Assert.Equal("とうきょう", k.Showing);
-        k.ControlWithChar(FakeHost.JisKeys[';'].Vk);
-        Assert.Equal("toukyou", k.Showing, "Control+; で半角英数 (F10 と同じ)");
-        Assert.True(k.Host.Document == "", "確定しない");
-    }
+    /// <summary>Control + ; または Control + : (punctuation) を押す。どちらも同じ働き (打ったままの半角英数) にする。</summary>
+    private static void ControlPunctuation(Keyboard k, char punctuation) => k.ControlWithChar(FakeHost.JisKeys[punctuation].Vk);
 
-    private static void ControlSemicolon(Keyboard k) => k.ControlWithChar(FakeHost.JisKeys[';'].Vk);
-
-    [Fact]
-    public static void MacControlSemicolonDoesNotCycleCase()
+    [Theory]
+    [InlineData(';')]
+    [InlineData(':')]
+    public static void MacControlSemicolonDoesNotCycleCase(char punctuation)
     {
         // F10 と違い、続けて押しても大文字・小文字を切り替えない
         var k = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
         k.Type("toukyou");
-        ControlSemicolon(k);
-        ControlSemicolon(k);
-        ControlSemicolon(k);
+        ControlPunctuation(k, punctuation);
+        ControlPunctuation(k, punctuation);
+        ControlPunctuation(k, punctuation);
         Assert.Equal("toukyou", k.Showing, "続けて押しても打ったまま");
 
         // 英単語と判定して英字で見せている語も、1 回目で大文字にしない
         var english = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
         english.Type("hello");
-        ControlSemicolon(english);
+        ControlPunctuation(english, punctuation);
         Assert.Equal("hello", english.Showing);
-        ControlSemicolon(english);
+        ControlPunctuation(english, punctuation);
         Assert.Equal("hello", english.Showing);
 
         // 変換中も打ったまま
         var converting = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
         converting.Type("toukyou ");
-        ControlSemicolon(converting);
-        ControlSemicolon(converting);
+        ControlPunctuation(converting, punctuation);
+        ControlPunctuation(converting, punctuation);
         Assert.Equal("toukyou", converting.Showing);
     }
 
@@ -215,10 +207,12 @@ public static class ControlShortcutsTests
         k.Key(VirtualKeys.LControl, up: true);
     }
 
-    [Fact]
-    public static void MacControlKeysAffectOnlyTheSelectedClause()
+    [Theory]
+    [InlineData(';')]
+    [InlineData(':')]
+    public static void MacControlKeysAffectOnlyTheSelectedClause(char punctuation)
     {
-        // macOS 標準の日本語入力と同じく、変換中の Control + J / K / L / ; は選んでいる文節のみを変える。
+        // macOS 標準の日本語入力と同じく、変換中の Control + J / K / L / ; / : は選んでいる文節のみを変える。
         // 設定 FunctionKeysAffectSelectedClause は OFF のまま
         var k = new Keyboard { ControlKeys = Meltype.Config.ControlKeyLayout.Mac };
         k.Type("nihongowokaku ");
@@ -230,9 +224,9 @@ public static class ControlShortcutsTests
         Assert.Equal("にほんごを|書く", string.Join("|", k.Host.View!.Clauses!), "Control+J でひらがな");
         ControlKey(k, 'L');
         Assert.Equal("ｎｉｈｏｎｇｏｗｏ|書く", string.Join("|", k.Host.View!.Clauses!), "Control+L で全角英字");
-        ControlSemicolon(k);
-        Assert.Equal("nihongowo|書く", string.Join("|", k.Host.View!.Clauses!), "Control+; で半角英数");
-        ControlSemicolon(k);
+        ControlPunctuation(k, punctuation);
+        Assert.Equal("nihongowo|書く", string.Join("|", k.Host.View!.Clauses!), $"Control+{punctuation} で半角英数");
+        ControlPunctuation(k, punctuation);
         Assert.Equal("nihongowo|書く", string.Join("|", k.Host.View!.Clauses!), "続けて押しても打ったまま");
 
         // Control+F で次の文節に移ってから変える

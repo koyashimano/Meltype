@@ -17,7 +17,7 @@ using Meltype.Conversion.Utility.NowPlaying;
 namespace Meltype.Ime;
 
 /// <summary>
-/// プロセスで 1 つの入力の土台: 設定・判定器・辞書・学習データ・定型文。どの OS のアプリもこれを 1 つ作り、
+/// プロセスで 1 つの入力の土台: 設定・判定器・辞書・学習データ。どの OS のアプリもこれを 1 つ作り、
 /// 変換エンジンも 1 つだけ持ち (<see cref="StartConverter"/>)、入力欄ごとの本体 (<see cref="Ime.ImeHost"/>) は <see cref="CreateHost"/> で作る。
 /// 入力欄ごとに辞書・学習データを作ると、学習データを保存するときにほかの入力欄で覚えたものを上書きし、辞書も入力欄の数だけメモリに持つ。
 /// </summary>
@@ -28,7 +28,7 @@ public sealed class MeltypeRuntime : IDisposable
     private readonly Lazy<ScoreEngine> _directEngine;
     private readonly INowPlayingSource? _nowPlaying;
     private readonly List<IDisposable> _converters = [];
-    // 入力していない間も、ほかのプロセス (設定アプリ・エディター) による config.json・学習データ・定型文の書き換えを読む
+    // 入力していない間も、ほかのプロセス (設定アプリ・エディター) による config.json・学習データの書き換えを読む
     // (config.json を読み直したら SettingsChanged を出す)
     private readonly ITimer _settingsCheck;
     private readonly TimeProvider _time;
@@ -37,6 +37,9 @@ public sealed class MeltypeRuntime : IDisposable
     private readonly object _logGate = new();
     private LogFile? _logFile;
     private bool _logClosed;
+
+    /// <summary>設定「ファイルにログを残す」の書き出し先。</summary>
+    public static string LogFilePath(string dataDirectory) => Path.Combine(dataDirectory, "meltype.log");
 
     /// <param name="dataDirectory">設定・辞書・学習データの置き場所 (<see cref="AppPaths.DataDirectory"/>。テストでは一時フォルダー)。</param>
     /// <param name="nowPlaying">再生中の曲を OS から読み始める (テストでは読まない)。</param>
@@ -55,7 +58,7 @@ public sealed class MeltypeRuntime : IDisposable
         {
             lock (_logGate)
             {
-                if (loaded.FileLog && !_logClosed) _logFile ??= new LogFile(Path.Combine(dataDirectory, "meltype.log"));
+                if (loaded.FileLog && !_logClosed) _logFile ??= new LogFile(LogFilePath(dataDirectory));
                 else
                 {
                     _logFile?.Dispose();
@@ -75,7 +78,6 @@ public sealed class MeltypeRuntime : IDisposable
             History = Learning.History,
             Misspellings = MisspellingDictionary.Load(_userDirectory),
             Languages = Learning.LanguageMemory,
-            FieldModes = Learning.FieldModes,
             Translations = TranslationDictionary.Load(),
             Meanings = MeaningDictionary.Load(),
             Lexicon = JapaneseLexicon.Load(Detector.Romaji),
@@ -86,14 +88,13 @@ public sealed class MeltypeRuntime : IDisposable
         Connect(Detector, _shared);
         // dictionaries/ に置いた macOS の「ユーザ辞書」の .plist (#40) と、テキスト置換の DB も読む
         UserDictionary = new UserDictionary(Path.Combine(dataDirectory, "userdict.txt"), importDirectory: _userDirectory, textReplacements: textReplacements);
-        Snippets = new SnippetStore(Path.Combine(dataDirectory, "snippets.json"));
+        SnippetMigration.Run(Path.Combine(dataDirectory, "snippets.json"), UserDictionary);
         _directEngine = new(() => ScoreEngine.CreateDefault(() => Settings.Current, _userDirectory));
         if (nowPlaying) _nowPlaying = NowPlayingSource.Create(() => Settings.Current.NowPlayingCandidates);
         _settingsCheck = _time.CreateTimer(_ =>
         {
             _ = Settings.Current;
             Learning.Refresh();
-            Snippets.Refresh();
         }, null, SettingsFile.CheckInterval, SettingsFile.CheckInterval);
     }
 
@@ -131,9 +132,6 @@ public sealed class MeltypeRuntime : IDisposable
     /// <summary>予測変換のために覚えた、確定した語句。</summary>
     internal PhraseHistory Phrases => Learning.Phrases;
 
-    /// <summary>登録した定型文 (;名前 + Space で入れる: issue #290)。</summary>
-    public SnippetStore Snippets { get; }
-
     /// <summary>#123 の候補で調べた GitHub のタイトル (設定 Settings.GitHubRepository)。プロセスの間だけ覚える。</summary>
     internal GitHubIssueTitles GitHubTitles { get; }
 
@@ -163,11 +161,11 @@ public sealed class MeltypeRuntime : IDisposable
 
     /// <summary>
     /// 入力欄 1 つの本体を作る。辞書・学習データ・変換エンジンは、ほかの入力欄と共有する。
-    /// lateResults は、フロントが変換エンジンの答えを後から受け取れるか (<see cref="ConversionReady"/> で refresh を送る)。corrected は、ユーザーが判定を直したとき。
+    /// lateResults は、フロントが変換エンジンの答えを後から受け取れるか (<see cref="ConversionReady"/> で refresh を送る)。
     /// </summary>
     /// <param name="countKeys">受け持った打鍵を数える (<see cref="StartKeyCount"/> を呼んだとき)。フックで数える Windows では付けない。</param>
-    public ImeHost CreateHost(IImeEnvironment environment, Func<Settings> settings, Func<bool> lateResults, Action<Correction>? corrected = null, bool countKeys = false) =>
-        new(environment, SessionParts(Converter, Converter.Reading, corrected) with { LateResults = lateResults }, settings, countKeys ? CountKey : null);
+    public ImeHost CreateHost(IImeEnvironment environment, Func<Settings> settings, Func<bool> lateResults, bool countKeys = false) =>
+        new(environment, SessionParts(Converter, Converter.Reading) with { LateResults = lateResults }, settings, countKeys ? CountKey : null);
 
     private KeyCounter? _keyCounter;
     private ITimer? _keyCountSave;
@@ -274,7 +272,7 @@ public sealed class MeltypeRuntime : IDisposable
 
     /// <summary>入力欄の本体を作る部品 (<see cref="Ime.ImeHost"/> に渡す)。converter は変換エンジン (テストでは偽物)。</summary>
     /// <param name="readingOf">漢字かな交じりの文の読み (<see cref="HybridConverter.Reading"/>)。</param>
-    internal SessionParts SessionParts(IKanjiConverter converter, Func<string, string?> readingOf, Action<Correction>? corrected = null)
+    internal SessionParts SessionParts(IKanjiConverter converter, Func<string, string?> readingOf)
     {
         var services = _shared with
         {
@@ -287,7 +285,6 @@ public sealed class MeltypeRuntime : IDisposable
             ClassifyDirect = OperatingSystem.IsWindows() ? ClassifyDirect : null,
             ReadingOf = readingOf,
             NowPlaying = () => _nowPlaying?.Read(),
-            Corrected = corrected,
             Time = _time,
         };
     }
@@ -356,9 +353,6 @@ public sealed class MeltypeRuntime : IDisposable
             Diagnostics.Log.Info($"Zenzai の壊れた答えを学習から消しました (選び直した変換 {brokenConversions.Count} 件、予測変換の語句 {brokenPhrases.Count} 件)。");
         });
     }
-
-    /// <summary>英字 (letters) がローマ字 (日本語) か英語かの判定 (Windows の「ログ / 判定理由」の判定にも使う)。final は、もう続きが無いか。</summary>
-    public DetectionResult Evaluate(string letters, bool final, Settings settings) => Evaluate(_directEngine.Value, letters, final, settings);
 
     private static DetectionResult Evaluate(ScoreEngine engine, string letters, bool final, Settings settings) =>
         engine.Evaluate(new DetectionInput(letters, letters.Select(c => (int)char.ToUpperInvariant(c)).ToArray(), final), settings);

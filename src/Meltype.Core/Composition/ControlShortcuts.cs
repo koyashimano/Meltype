@@ -11,10 +11,11 @@ internal static class ControlShortcuts
 {
     /// <summary>
     /// 変換ボックスに入力中の Ctrl + キー。割り当てのあるキーは読み替えたキーを返す (Ctrl+U/I/O/P はかな・英字の切り替え、Ctrl+H は BackSpace)。
-    /// その場で処理した (文節の長さを変えた・確定した・確定してアプリに通した) なら null。typed はキーで入力される文字。
+    /// その場で処理した (文節の長さを変えた・確定した・確定してアプリに通した) なら null。
     /// </summary>
-    internal static int? Translate(CompositionState state, CompositionScene.WithInput withInput, CompositionEnv env, int vk, char? typed = null)
+    internal static int? Translate(CompositionState state, CompositionScene.WithInput withInput, CompositionEnv env, KeyPress pressed)
     {
+        var vk = pressed.Vk;
         var converting = withInput as CompositionScene.Converting;
         // 設定「Control キーの割り当て」が ATOK 風: Ctrl + K / L で文節の長さを変える。変換中だけ (Shift + ← → と同じ。issue #599)
         if (converting is not null && env.Settings.ControlKeys == Config.ControlKeyLayout.Atok && vk is 'K' or 'L')
@@ -33,14 +34,14 @@ internal static class ControlShortcuts
             };
         }
         // 設定「Control キーの割り当て」が macOS 風: 組み込みの Ctrl+U/I/O/P/H より先に見る (issue #643)
-        else if (env.Settings.ControlKeys == Config.ControlKeyLayout.Mac && MacControlShortcut(vk, typed) is { } mac)
+        else if (env.Settings.ControlKeys == Config.ControlKeyLayout.Mac && MacControlShortcut(vk, pressed.Ch) is { } mac)
         {
             if (mac is ResizeExtend or ResizeShrink)
             {
                 if (converting is not null) CompositionLifecycle.Update(state, converting, ClauseResize.Resize(converting.Input, converting.Conversion, env, mac == ResizeExtend ? +1 : -1));
                 return null;
             }
-            // 変換中に文節が 2 つ以上あれば、Control + J / K / L / ; は選んでいる文節のみを変える (macOS 標準の日本語入力と同じ)。
+            // 変換中に文節が 2 つ以上あれば、Control + J / K / L / ; / : は選んでいる文節のみを変える (macOS 標準の日本語入力と同じ)。
             // 設定 FunctionKeysAffectSelectedClause が OFF でも同じ。F6〜F10 のキーは、今までどおりその設定に従う。
             if (converting is { Conversion.Clauses.Count: > 1 } && mac is VirtualKeys.F6 or VirtualKeys.F7 or VirtualKeys.F9 or HalfWidthAsTyped)
             {
@@ -48,7 +49,7 @@ internal static class ControlShortcuts
                 if (converting.Conversion.SelectedClause.Clause is not Clause.Rewritten && ConvertingKeys.ApplyFunctionKeyToClause(converting.Input, converting.Conversion, env, mac == HalfWidthAsTyped ? VirtualKeys.F10 : mac) is { } applied) CompositionLifecycle.Update(state, converting, applied);
                 return null;
             }
-            // Control + ; は F10 と違い、続けて押しても大文字・小文字を切り替えず、打ったままの半角英数にする。
+            // Control + ; / : は F10 と違い、続けて押しても大文字・小文字を切り替えず、打ったままの半角英数にする。
             if (mac == HalfWidthAsTyped)
             {
                 CompositionLifecycle.StopConverting(state, FormKeys.WithMode(withInput, env, DisplayMode.HalfWidthAlphanumeric) with { ModeByKey = true });
@@ -74,7 +75,7 @@ internal static class ControlShortcuts
         {
             // ほかのショートカット (Ctrl+C・Ctrl+Z …) は、確定してから Ctrl と一緒にアプリへ送る。
             CompositionCommit.Commit(state, withInput, env);
-            KeyStrokes.PassKey(state, env);
+            CompositionOutput.PassCurrent(env);
             return null;
         }
         return vk;
@@ -84,12 +85,13 @@ internal static class ControlShortcuts
 
     /// <summary>
     /// 設定「Control キーの割り当て」が macOS 風のときの割り当て。J K L = ひらがな / カタカナ / 全角英字、H D = 1 文字消す、
-    /// N P = 次 / 前の候補、B F A E = カーソル移動、O I = 文節を伸ばす / 縮める、; = 半角英数 (F10 と違い、続けて押しても打ったまま)。
-    /// 変換中に文節が 2 つ以上あれば、J K L ; は選んでいる文節のみを変える。
-    /// ; は配列ごとに仮想キーが違う (US は 0xBA、JIS は 0xBB、Mac・Linux は文字のみ) ので、入力される文字で見る。
+    /// N P = 次 / 前の候補、B F A E = カーソル移動、O I = 文節を伸ばす / 縮める、; : = 半角英数 (F10 と違い、続けて押しても打ったまま)。
+    /// 変換中に文節が 2 つ以上あれば、J K L ; : は選んでいる文節のみを変える。
     /// </summary>
-    private static int? MacControlShortcut(int vk, char? typed = null) => vk switch
+    private static int? MacControlShortcut(int vk, char? ch = null) => vk switch
     {
+        // 配列によって同じ仮想キーが = などになるので、記号は実際の文字で見る。
+        _ when ch is ';' or ':' => HalfWidthAsTyped,
         'J' => VirtualKeys.F6,
         'K' => VirtualKeys.F7,
         'L' => VirtualKeys.F9,
@@ -103,7 +105,6 @@ internal static class ControlShortcuts
         'E' => 0x23,
         'O' => ResizeExtend,
         'I' => ResizeShrink,
-        _ when typed == ';' => HalfWidthAsTyped,
         _ => null,
     };
 

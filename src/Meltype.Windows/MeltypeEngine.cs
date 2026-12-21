@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Meltype Contributors
 
 using Meltype.Config;
-using Meltype.Detection;
 using Meltype.Diagnostics;
 using Meltype.Input;
 
@@ -108,9 +107,6 @@ internal sealed class MeltypeEngine : IDisposable
         Log.Info("Meltype IME を使えないので、動作モードを Meltype キーボードにしました。");
         EditSettings(settings => settings.Mode = InputMode.Keyboard);
     }
-
-    /// <summary>前面のアプリの独自の種類 (自動判定・ライブ変換) を反映した設定。</summary>
-    public Settings AppSettings => _running.ForApp(_foreground.Current.ProcessName);
 
     /// <summary>Meltype キーボード (UI スレッドで作ったもの)。</summary>
     public Keyboard.KeyboardFront? Keyboard { get; set; }
@@ -223,8 +219,6 @@ internal sealed class MeltypeEngine : IDisposable
 
     /// <summary>動かす動作モードを Meltype IME に変えたか (選んでも使えなければ Meltype キーボードのまま)。</summary>
     internal static bool SwitchesToTsf(InputMode previous, InputMode next) => previous != InputMode.Tsf && next == InputMode.Tsf;
-
-    public DetectionResult Evaluate(string letters) => Runtime.Evaluate(letters, final: false, _settings);
 
     private static bool IsDown(int vk) => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
 
