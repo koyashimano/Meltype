@@ -71,7 +71,7 @@ public static class NotationTypingTests
             ("\"a\"\"b\"", "\"\"", "“”", "“a”“b”"), ("\"hello\"toitta", "\"\"", "“”", "“hello”といった"),
             ("'kyou'", "''", "‘’", "‘きょう’"), ("don't", "''", "‘’", "don't"),
             // 英字に挟まれた ' はアポストロフィなので、引用符の組に数えない
-            ("'it's'", "''", "‘’", "‘it's’"), ("'kyou'it's'asita'", "''", "‘’", "‘きょう’it's‘あした’"),
+            ("'it's'", "''", "‘’", "‘it's’"), ("'kyou'it's'asita'", "''", "‘’", "‘きょう’it's'あした'"),
         })
         {
             var k = new Keyboard();
@@ -97,6 +97,49 @@ public static class NotationTypingTests
             wrap.Host.Selection = new ReconversionSelection("今日", "きょう");
             wrap.Type("\" ");
             Assert.Equal(expected, wrap.Host.View!.Candidates[0]);
+        }
+    }
+    [Fact]
+    public static void Symbols_ChosenPairedFormFollowsTheCharBeforeTheOpener()
+    {
+        // 設定「記号の形」で形を決めた ( ) { } " ' は、開きの直前 (空白は飛ばし、入力の始めならキャレットの前の文字) が半角の文字なら半角、
+        // そうでなければ中が英語でも設定の記号にする。閉じは開きにそろえる
+        foreach (var (before, typed, expected) in new[]
+        {
+            ("", "kyouha(nihongo)", "きょうは（にほんご）"), ("", "(nihongo)", "（にほんご）"),
+            ("", "kikaigakusyuu(Machine Learning)desu", "きかいがくしゅう（Machine Learning）です"),
+            ("", "kyouha (Machine Learning) desu", "今日は（Machine Learning）です"),
+            ("", "nihongo(GitHub no hanasi)", "にほんご（GitHub のはなし）"),
+            ("", "printf(x)", "printf(x)"), ("", "hello (world)", "hello (world)"), ("", "Run the command (it is fast)", "Run the command (it is fast)"),
+            ("", "kyouhaGoogle(kensaku)desu", "きょうはGoogle(けんさく)です"), ("", "kansuuprintf(x)woyobu", "かんすうprintf(x)をよぶ"),
+            ("", "kyouha(printf(x))desu", "きょうは（printf(x)）です"),
+            // 前に確定した入力で開いた括弧の閉じも、開きにそろえる
+            ("", "printf(\n konnnichiha)", "printf( こんにちは)"),
+            ("きかいがくしゅう（", "Machine Learning)", "きかいがくしゅう（Machine Learning）"),
+            // 入力の中で閉じた括弧は飛ばして、前に確定した開きと組にする
+            ("foo(", "kyou(a))", "foo(きょう（あ）)"),
+            // 前に確定した開きが全角でも、入力の中の開きの幅は直前の文字で決める
+            ("（注 ", "hello (world)", "（注 hello (world)"),
+            ("", "if{x}", "if{x}"),
+            ("", "nihongo\"GitHub no hanasi\"", "にほんご“GitHub のはなし”"), ("", "say \"hello\"", "say \"hello\""),
+            // 前の行のアポストロフィは、開いたままの引用符に数えない
+            ("the students'\n", "'kyou'desu", "the students'\n‘きょう’です"),
+        })
+        {
+            var k = new Keyboard { Symbols = { ["()"] = "（）", ["{}"] = "｛｝", ["\"\""] = "“”", ["''"] = "‘’" } };
+            k.Host.Document = before;
+            k.Type(typed + "\n");
+            Assert.Equal(expected, k.Host.Document, typed);
+        }
+        // 入力の前で開いたままの開きがあっても、閉じの文節の候補は記号のまま
+        foreach (var (before, typed, forms) in new[] { ("say \"hello", "kyou\"", "\"＂“”"), ("printf(", "kyou)", ")）") })
+        {
+            var k = new Keyboard { Symbols = { ["()"] = "（）", ["\"\""] = "“”", ["''"] = "‘’" } };
+            k.Host.Document = before;
+            k.Type(typed + " ");
+            k.Press(VirtualKeys.Right);
+            Assert.NotEmpty(k.Host.View!.Candidates);
+            Assert.All(k.Host.View!.Candidates, c => Assert.True(c.Length == 1 && forms.Contains(c[0], StringComparison.Ordinal), $"{before}{typed}: {string.Join(" ", k.Host.View.Candidates)}"));
         }
     }
     [Fact]

@@ -9,7 +9,7 @@ namespace Meltype.Notation;
 /// <summary>
 /// 日本語の区間に打った記号 (<see cref="SpanKind.Symbol"/> の区間) の形を決める。記号 1 つずつの形は <see cref="SymbolForms.Japanese"/>。
 /// / は、かな・漢字のすぐ後ろだけ日本語の中の形にする (いろん/ますく → いろん・ますく: issue #502)。英字・数字の後ろ (and/or、3/4、URL) と入力の始め (/help) は / のまま (issue #122)。
-/// 対になる記号 ([ ] ( ) { } ' ") は並び全体で幅を決める。設定「記号の形」で形を決めた記号は、英語のそばでもその形にする。ここから下は、Meltype が決める記号の規則。
+/// 対になる記号 ([ ] ( ) { } ' ") は並び全体で幅を決める。設定「記号の形」で形を決めた ( ) { } " ' は、開きの直前が半角の文字 (printf(x)・hello (world)) なら半角、そうでなければ中が英語でも設定の記号にし、閉じを開きにそろえる (<see cref="HalfWidthBefore"/>)。ここから下は、Meltype が決める記号の規則。
 /// 開きと閉じの記号は同じ幅にする。すぐ後ろが英語 ((Ooh) か、開きか閉じの記号の片方が半角 ("…Go Through!"・printf("にほんご")) なら、両方を半角にする。
 /// 閉じの記号が英語の語のすぐ後ろ (間の記号 ! . は飛ばす: …Through!") なら、閉じも、間の記号も半角にする。
 /// まだ閉じていない開きの記号の後ろに英語の語がある ("打ち上げ話はGo) も、英語の文を続けて打っているので半角にする。
@@ -26,7 +26,7 @@ internal static class TypedSymbols
     private static readonly FrozenDictionary<char, char> AllOpeners = new Dictionary<char, char>(Openers) { ['['] = ']' }.ToFrozenDictionary();
 
     /// <summary>
-    /// typed は打った文字 (かな入力では空。打った記号の幅は日本語の中のまま)。openQuotes は入力の前で開いたままの引用符。
+    /// typed は打った文字 (かな入力では空。打った記号の幅は日本語の中のまま)。openQuotes は入力の前で開いたままの引用符と括弧 (と、その前の文字が半角か)。
     /// 組の片方が決まった形 (英語の区間の半角・変換で選び直した ＂ “ など) なら、もう片方の打った記号も同じ形にする。
     /// </summary>
     public static ComposedText Apply(ComposedText text, string typed, SymbolStyle style, OpenQuotes openQuotes)
@@ -48,7 +48,7 @@ internal static class TypedSymbols
         var half = new bool[chars.Count];
         var marks = Marks(chars, typedSymbols);
         var closing = Closing(marks, openQuotes);
-        if (typed.Length > 0) Decide(chars, marks, forms, half, style);
+        if (typed.Length > 0) Decide(chars, marks, closing, forms, half, style, openQuotes);
         var result = new List<ComposedText>();
         for (var i = 0; i < chars.Count; i++)
         {
@@ -94,20 +94,54 @@ internal static class TypedSymbols
         return closing;
     }
 
-    private static void Decide(List<(char C, SpanKind Kind)> chars, List<char> typed, char?[] forms, bool[] half, SymbolStyle style)
+    private static void Decide(List<(char C, SpanKind Kind)> chars, List<char> typed, bool[] closing, char?[] forms, bool[] half, SymbolStyle style, OpenQuotes openQuotes)
     {
-        foreach (var (open, close) in Pairs(typed))
+        foreach (var (open, close) in Pairs(typed, openQuotes))
         {
+            // 入力の前で開いたままの開きの閉じは、書かれた開きと同じ幅にする
+            if (open < 0)
+            {
+                FitFixed(chars, half, close, openQuotes.Written(Opener(typed[close])) < 0x80);
+                continue;
+            }
             if (MatchPartner(chars, forms, open, close)) continue;
             if (chars[open].Kind != SpanKind.Symbol && (close < 0 || chars[close].Kind != SpanKind.Symbol)) continue;
             // [ ] は日本語の入力では「」なので、英語の前後でも半角にしない
             if (!Openers.ContainsKey(typed[open])) continue;
-            // 設定「記号の形」で形を決めた記号は、英語のそばでもその形のまま
-            if (style.IsFixed(typed[open])) continue;
+            if (style.IsFixed(typed[open]))
+            {
+                var halfWidth = HalfWidthBefore(chars, forms, half, closing, style, openQuotes, open);
+                FitFixed(chars, half, open, halfWidth);
+                if (close >= 0) FitFixed(chars, half, close, halfWidth);
+                continue;
+            }
             DecideWidth(chars, half, style, open, close);
         }
         // 設定「記号の形」で形を決めた記号も、語の頭の英語の前なら半角にする (!git・*excel は全角だと記法にならない)
         HalfWidthWordPrefixes(chars, half);
+    }
+
+    /// <summary>
+    /// 設定「記号の形」で形を決めた開きの記号 open の直前 (空白は飛ばす) が半角の文字か。入力の始めなら、キャレットの前の文字 (openQuotes) で決める。
+    /// 英字・数字・半角の記号の後ろはコードか英語 (printf(x)・hello (world)) なので半角、かな・漢字・全角の記号の後ろと何もない所は設定の記号にする。
+    /// 前の記号は、先に決めた幅で見る (“a”“b” の 2 つ目の開きは、全角にした ” の後ろ)。
+    /// </summary>
+    private static bool HalfWidthBefore(List<(char C, SpanKind Kind)> chars, char?[] forms, bool[] half, bool[] closing, SymbolStyle style, OpenQuotes openQuotes, int open)
+    {
+        var k = open - 1;
+        while (k >= 0 && char.IsWhiteSpace(chars[k].C)) k--;
+        if (k < 0) return openQuotes.HalfWidthBefore;
+        if (chars[k].Kind != SpanKind.Symbol) return chars[k].C < 0x80;
+        return half[k] || (forms[k] ?? SymbolForms.Japanese(chars[k].C, style, closing[k])) < 0x80;
+    }
+
+    /// <summary>
+    /// 設定「記号の形」で形を決めた記号 i を、halfWidth なら半角にする (そうでなければ設定の記号のまま)。
+    /// 変えるのは打った記号 (Symbol) のみ (変換の候補の 「 や選び直した文字は、そのまま。閉じの記号 1 文字は、英単語のすぐ後ろでも区間分けが打った記号にする)。
+    /// </summary>
+    private static void FitFixed(List<(char C, SpanKind Kind)> chars, bool[] half, int i, bool halfWidth)
+    {
+        if (halfWidth && chars[i].Kind == SpanKind.Symbol) half[i] = true;
     }
 
     /// <summary>
@@ -177,11 +211,27 @@ internal static class TypedSymbols
 
     /// <summary>
     /// 開きの記号と、対になる閉じの記号の位置 (閉じていなければ -1)。typed は文字ごとの打った記号 (記号でなければ \0)。
+    /// 入力の前で開いたままの開き (openQuotes) の、入力の中の閉じは、開きの位置を -1 にして返す。
     /// 括弧は入れ子を数え ({a{にほん}b} の外側の { は外側の })、引用符 (開きと閉じが同じ記号) は次の同じ記号と組にする。
     /// </summary>
-    private static IEnumerable<(int Open, int Close)> Pairs(List<char> typed)
+    private static IEnumerable<(int Open, int Close)> Pairs(List<char> typed, OpenQuotes openQuotes)
     {
         var used = new bool[typed.Count];
+        // 入力の前で開いたままの開き (openQuotes) は、入力の中の最初の閉じと組にする (開きの位置は -1)
+        foreach (var (opener, closer) in AllOpeners)
+        {
+            if (!openQuotes.Has(opener)) continue;
+            for (int k = 0, depth = 0; k < typed.Count; k++)
+            {
+                if (closer != opener && typed[k] == opener) depth++;
+                else if (typed[k] == closer && depth-- == 0)
+                {
+                    used[k] = true;
+                    yield return (-1, k);
+                    break;
+                }
+            }
+        }
         for (var i = 0; i < typed.Count; i++)
         {
             if (used[i] || !AllOpeners.TryGetValue(typed[i], out var closer)) continue;

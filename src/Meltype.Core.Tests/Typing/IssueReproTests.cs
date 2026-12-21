@@ -576,7 +576,7 @@ public static class IssueReproTests
         Assert.Equal("きょうは（にほんご）", k.Host.Document, "日本語の中");
         var after = new Keyboard { Symbols = { ["()"] = "（）" } };
         after.Type("Google(kensaku)\n");
-        Assert.Equal("Google（けんさく）", after.Host.Document, "英字の直後でも全角");
+        Assert.Equal("Google(けんさく)", after.Host.Document, "英字の直後は半角");
         var normal = new Keyboard();
         normal.Type("kyouha(nihongo)\n");
         Assert.Equal("きょうは(にほんご)", normal.Host.Document, "OFF は今までどおり");
