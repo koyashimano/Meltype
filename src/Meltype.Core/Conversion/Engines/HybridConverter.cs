@@ -137,6 +137,6 @@ internal sealed class HybridConverter(MozcConverter mozc, Func<ZenzaiConverter?>
         return list;
     }
 
-    /// <summary>文字列 (漢字かな混じり) の読み。かなだけならそのまま (カタカナはひらがなに)。再変換とユーザー辞書の登録で使う。分からなければ null。</summary>
+    /// <summary>文字列 (漢字かな混じり) の読み。かなだけならそのまま (カタカナはひらがなに)。再変換で使う。分からなければ null。</summary>
     public string? Reading(string text) => mozc.Reading(text);
 }

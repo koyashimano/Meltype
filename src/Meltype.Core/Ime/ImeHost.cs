@@ -40,6 +40,8 @@ public sealed class ImeHost
     private readonly SessionParts _parts;
     private readonly Func<Settings> _settings;
     private readonly Action<ImeKey>? _keyPressed;
+    // 最後に作ったキーの働き。キーを処理するたびに作ると 1 キーあたりの一時メモリが 3 割ほど増える (--perf) ので、キーの働きを決める設定が変わったときだけ作り直す
+    private Keymap? _keymap;
 
     /// <summary>
     /// Mac 版のライブ変換で、Mozc・Zenzai の答えを待つ上限 (ms)。Space などで待つ時間 (400 ms) と同じにする。
@@ -110,7 +112,7 @@ public sealed class ImeHost
     /// <summary>フロントがいなくなった (TSF のパイプが切れた): 入力欄をすべて閉じる。</summary>
     public void CloseAll()
     {
-        var env = new ImeEnv(_environment, _parts, _settings());
+        var env = EnvFor(_settings());
         foreach (var session in _sessions.Values)
         {
             ImeSession.Close(session, env);
@@ -135,7 +137,7 @@ public sealed class ImeHost
         var id = e.Instance;
         // 1 つの出来事の中の判断は、ここで 1 回読んだ設定でそろえる
         var current = _settings();
-        var env = new ImeEnv(_environment, _parts, current);
+        var env = EnvFor(current);
         if (e is ImeEvent.InstanceDestroyed)
         {
             if (_sessions.Remove(id, out var closing)) ImeSession.Close(closing, env, e.Field);
@@ -153,6 +155,12 @@ public sealed class ImeHost
             _sessions[id] = session;
         }
         return ImeSession.Handle(session, env, e, NextRev());
+    }
+
+    private ImeEnv EnvFor(Settings settings)
+    {
+        if (_keymap is null || !_keymap.IsFor(settings)) _keymap = Keymap.FromSettings(settings);
+        return new(_environment, _parts, settings, _keymap);
     }
 
     private long NextRev() => ++_revision;
