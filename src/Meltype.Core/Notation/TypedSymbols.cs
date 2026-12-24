@@ -26,7 +26,7 @@ internal static class TypedSymbols
     private static readonly FrozenDictionary<char, char> AllOpeners = new Dictionary<char, char>(Openers) { ['['] = ']' }.ToFrozenDictionary();
 
     /// <summary>
-    /// typed は打った文字 (かな入力では空。打った記号の幅は日本語の中のまま)。openQuotes は入力の前で開いたままの引用符と括弧 (と、その前の文字が半角か)。
+    /// typed は打った文字。openQuotes は入力の前で開いたままの引用符と括弧 (と、その前の文字が半角か)。
     /// 組の片方が決まった形 (英語の区間の半角・変換で選び直した ＂ “ など) なら、もう片方の打った記号も同じ形にする。
     /// </summary>
     public static ComposedText Apply(ComposedText text, string typed, SymbolStyle style, OpenQuotes openQuotes)
@@ -106,6 +106,7 @@ internal static class TypedSymbols
             }
             if (MatchPartner(chars, forms, open, close)) continue;
             if (chars[open].Kind != SpanKind.Symbol && (close < 0 || chars[close].Kind != SpanKind.Symbol)) continue;
+            if (HalfWidthLink(chars, typed, half, open, close)) continue;
             // [ ] は日本語の入力では「」なので、英語の前後でも半角にしない
             if (!Openers.ContainsKey(typed[open])) continue;
             if (style.IsFixed(typed[open]))
@@ -119,6 +120,23 @@ internal static class TypedSymbols
         }
         // 設定「記号の形」で形を決めた記号も、語の頭の英語の前なら半角にする (!git・*excel は全角だと記法にならない)
         HalfWidthWordPrefixes(chars, half);
+    }
+
+    /// <summary>
+    /// Wiki リンクと Markdown の画像の記号なら、半角にして true。
+    /// Wiki リンク (Obsidian の補完は [[ で始まる) は二重の開きだけでも、Markdown の画像は ![ 〜 ]( で半角にする。
+    /// ! の無い [本文]( は半角にしない: 作品名の後ろに括弧で補足を書く日本語の文 (「タイトル」(2024)) と同じ打ち方になる。
+    /// </summary>
+    private static bool HalfWidthLink(List<(char C, SpanKind Kind)> chars, List<char> typed, bool[] half, int open, int close)
+    {
+        var wiki = open > 0 && typed[open - 1] == '[' || open + 1 < typed.Count && typed[open + 1] == '[';
+        var image = open > 0 && chars[open - 1] is ('!', SpanKind.Symbol) && close >= 0 && close + 1 < typed.Count && typed[close + 1] == '(';
+        var link = typed[open] == '[' && (wiki || image);
+        if (!link && !(typed[open] == '(' && open > 0 && typed[open - 1] == ']' && half[open - 1])) return false;
+        half[open] = true;
+        if (close >= 0) half[close] = true;
+        if (link && image) half[open - 1] = true;
+        return true;
     }
 
     /// <summary>

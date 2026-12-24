@@ -35,7 +35,7 @@ Core の変更ですが、Mac のみで有効になります (`MeltypeRuntime.Op
 設定 `ControlKeys` が `Mac` のときに変わります。Core の変更なので Mac 以外でも有効ですが、Windows の Meltype IME では Control + H・U・I・O・P しか IME に届かないので、使えません。
 
 - **Control + ; / : を続けて押しても、大文字・小文字を切り替えない**: 本家は Control + ; と Control + : を F10 と同じにするので、続けて押すと `toukyou` → `TOUKYOU` → `Toukyou` と切り替わります。この fork では、macOS 標準の日本語入力と同じく、打ったままの半角英数にします。
-- **変換中の Control + J / K / L / ; / : は、選んでいる文節のみを変える**: 文節が 2 つ以上あるとき、設定 `FunctionKeysAffectSelectedClause` によらず、選んでいる文節のみをひらがな・カタカナ・全角英字・半角英数にします。macOS 標準の日本語入力と同じです。F6〜F10 のキーは本家どおり設定に従います。
+- **変換中の Control + J / K / L / ; / : は、選んでいる文節のみを変える**: 文節が 2 つ以上あるとき、設定 `FunctionKeysAffectSelectedClause` によらず、選んでいる文節のみをひらがな・カタカナ・全角英字・半角英数にします。macOS 標準の日本語入力と同じです。F6〜F10 のキーは本家どおりです (設定に従い、文節の区切りを変えた後は、設定によらず選んでいる文節のみを変えます)。
 
 ### すべての OS で変わること
 
@@ -51,5 +51,5 @@ Core の変更ですが、Mac のみで有効になります (`MeltypeRuntime.Op
 
 ### 本家の Mac 版の不具合の回避
 
-- **Mac で Mozc につながらず、漢字に変換できない不具合の回避**: 本家の Mac 版の `mozc_server` は、Mozc の `ipc/unix_ipc.cc` がソケットのアドレスの長さを 1 バイト短く計算するため、名前の末尾の 1 文字が欠けたソケットで待ち受けます。また、`mozc_server` がロックしているキーのファイル (`.session.ipc`) を、.NET の `FileStream` では読めません。Core はこの 2 つを回避してつなぎます (`src/Meltype.Core/Conversion/Engines/MozcServer.cs`)。ソケットの名前は本来 `native/mozc/mozc.patch` で直すべきもので、本家が直したら回避を外します。
+- **Mac で Mozc につながらず、漢字に変換できない不具合の回避**: 以前の本家の Mac 版の `mozc_server` は、Mozc の `ipc/unix_ipc.cc` がソケットのアドレスの長さを 1 バイト短く計算するため、末尾の 1 文字がない名前のソケットで待ち受けていました。また、`mozc_server` がロックしているキーのファイル (`.session.ipc`) を、.NET の `FileStream` では読めません。Core はこの 2 つを回避してつなぎます (`src/Meltype.Core/Conversion/Engines/MozcServer.cs`)。ソケットの名前は本家が `native/mozc/mozc.patch` で直したので、この回避は外す予定です。
 - **Mac で Meltype が終了したのに、インストールが「Input method is still running」で止まる不具合の回避**: macOS 27.2.1 では、インストーラーが入力ソースを ABC にしてから Meltype を終了させると、プロセスが終了した後も `NSRunningApplication` の `isTerminated` が 10 秒以上 false のまま残ることがあります。インストーラーはこの値で終了を待っていたので、期限に間に合わずに失敗していました。プロセスがもうないことで終了を判定します (`mac/Sources/InstallSupport/InputMethodLifecycle.swift`)。

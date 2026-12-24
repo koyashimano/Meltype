@@ -107,7 +107,7 @@ internal static class ClauseResize
 
     /// <summary>
     /// 縮めた文節から別の文節に移る (区切りを動かす・F6〜F10 などで選ぶ) とき: 縮めた長さで決める。候補は今の長さのもののみを残し、
-    /// 次にこの文節を選んだときに、今の読みで候補を取り直す。縮めていなければ何もしない。
+    /// 次にこの文節を選んだときに、今の読みで候補を取り直す。区切りを動かしたのと同じ (<see cref="ConversionEdits.Resized"/>)。縮めていなければ何もしない。
     /// </summary>
     internal static Conversion FixClauseLength(Conversion conversion)
     {
@@ -117,7 +117,7 @@ internal static class ClauseResize
         var clauses = conversion.Clauses.ToList();
         clauses[conversion.Selected] = clause;
         // Added は縮める前の読みのものなので、引き継がない
-        return (conversion with { Clauses = clauses }).WithEdit(clause, chosen.Edit with { Added = [] });
+        return (conversion with { Clauses = clauses, Edits = conversion.Edits with { Resized = true } }).WithEdit(clause, chosen.Edit with { Added = [] });
     }
 
     /// <summary>
@@ -144,7 +144,7 @@ internal static class ClauseResize
         clauses.Any(c => c.IsEnglish && c.Kana is null) ? null
         : TypedText.Of(input.Text, env).RawForKanas([.. clauses.Select(c => c.IsEnglish ? c.Kana! : c.Reading)]);
 
-    /// <summary>index から count 個の文節の打った英字を、まとめてローマ字として読んだかな。打った英字の分からない文節 (1 音の途中で区切った文節・かな入力) があれば null。</summary>
+    /// <summary>index から count 個の文節の打った英字を、まとめてローマ字として読んだかな。打った英字の分からない文節 (1 音の途中で区切った文節) があれば null。</summary>
     private static string? ReadTogether(CompositionInput input, List<Clause> clauses, CompositionEnv env, int index, int count)
     {
         // 英語の文節の読みは、打った英字

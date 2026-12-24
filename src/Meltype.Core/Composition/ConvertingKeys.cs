@@ -15,10 +15,9 @@ internal static class ConvertingKeys
         var keymap = env.Keymap;
         if (keymap.Converting.TryGetValue(chord, out var action)) return Run(state, scene, env, action);
         // 候補の一覧の番号 (1〜9) で選ぶ。番号の無い候補 (一覧より後ろ) なら、普通に打った数字として扱う。
-        // かな入力では数字の段のキーは ぬふあうえおやゆよ なので、テンキーだけで選ぶ。
         var row = chord switch
         {
-            { Modifiers: ShortcutModifiers.None, Vk: >= 0x31 and <= 0x39 } when !scene.Input.Text.Options.KanaInput => chord.Vk - 0x31,
+            { Modifiers: ShortcutModifiers.None, Vk: >= 0x31 and <= 0x39 } => chord.Vk - 0x31,
             { Modifiers: ShortcutModifiers.None, Vk: >= 0x61 and <= 0x69 } => chord.Vk - 0x61,
             _ => -1,
         };
@@ -53,8 +52,8 @@ internal static class ConvertingKeys
                 CompositionCommit.ThroughSelectedClause(state, scene, env);
                 return true;
             },
-            ClauseForm = form => conversion.Clauses.Count > 1 && FunctionKey(state, scene, env, form.Mode),
-            ClauseHalfWidth = _ => conversion.Clauses.Count > 1 &&
+            ClauseForm = form => ClauseOnly(conversion, form.Always) && FunctionKey(state, scene, env, form.Mode),
+            ClauseHalfWidth = form => ClauseOnly(conversion, form.Always) &&
                 FunctionKey(state, scene, env, FormKeys.HalfWidthMode(conversion.SelectedClause.Text)),
             BackToTyping = _ =>
             {
@@ -75,6 +74,13 @@ internal static class ConvertingKeys
         var next = conversion.Selected + step;
         return next >= 0 && next < conversion.Clauses.Count ? ClauseResize.FixClauseLength(conversion).WithSelected(next) : conversion;
     }
+
+    /// <summary>
+    /// F6〜F10 などを、選んでいる文節のみに使うか。always でなければ、文節の区切りを動かした後 (<see cref="ConversionEdits.Resized"/>) と、短い候補で縮めている間のみ。
+    /// 縮めている間は、読み全体の候補に戻れば元の区切りに戻るので、Resized にしていない (<see cref="ClauseResize.FixClauseLength"/> で決めたときに Resized にする)。
+    /// </summary>
+    private static bool ClauseOnly(Conversion conversion, bool always) =>
+        conversion.Clauses.Count > 1 && (always || conversion.Edits.Resized || conversion.SelectedClause.Clause.ShrunkFrom is not null);
 
     /// <summary>選んでいる文節のみを mode の表示にする。書き換えた文節 (敬語) は、候補で元の文字に戻すか書き換えたまま確定するだけで、形を変えない。</summary>
     private static bool FunctionKey(CompositionState state, CompositionScene.Converting scene, CompositionEnv env, DisplayMode mode)

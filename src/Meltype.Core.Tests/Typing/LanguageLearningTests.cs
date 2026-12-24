@@ -85,6 +85,25 @@ public static class LanguageLearningTests
     }
 
     [Fact]
+    public static void F10_ThenMoreLetters_DoesNotLearnLowercaseProperNoun()
+    {
+        // googledrive と打つ途中の google を F10 で英字にして続けて打っても、google を小文字の表記として覚えない
+        var history = new ConversionHistory(null);
+        var k = new TypingHarness.Keyboard(history: history);
+        k.Type("google");
+        k.Press(VirtualKeys.F10);
+        k.Type("drive\n");
+        Assert.Null(history.Get("google"));
+
+        // 続けて打たずに確定したら覚える
+        var entered = new TypingHarness.Keyboard(history: history);
+        entered.Type("google");
+        entered.Press(VirtualKeys.F10);
+        entered.Type("\n");
+        Assert.Equal("google", history.Get("google"));
+    }
+
+    [Fact]
     public static void Learning_KanaWithoutChoosingKeepsLearnedConversion()
     {
         // 選び直さずに確定したとき、ほかの候補を選んだときは忘れない
@@ -512,7 +531,7 @@ public static class LanguageLearningTests
         // テスターの報告 (2026-10-03): これあれか、開きの記号の全角、Ah!、swingin'、a / u / r
         foreach (var (typed, expected) in new[]
         {
-            ("koreareka", "これあれか"), ("koreade", "koreaで"),
+            ("koreareka", "これあれか"), ("koreade", "Koreaで"),
             ("\"uchiagebanashihaGo Through!\"", "\"うちあげばなしはGo Through!\""), ("(Ooh Let's Think wow...) ", "(Ooh Let's Think wow...) "),
             ("(chuui)", "(ちゅうい)"), ("\"kyouhaGo!\"tteitta", "\"きょうはGo!\"っていった"),
             ("1. Ah! Ah!", "1. Ah! Ah!"), ("ahoka", "あほか"),
@@ -540,7 +559,7 @@ public static class LanguageLearningTests
             // 笑いの w (文末の w が消えていた、ww が っw になっていた)。英単語の最後の w はそのまま
             ("kiyagattaw", "きやがったw"), ("daneww", "だねww"), ("toottawwwww", "とおったwwwww"), ("wwww", "wwww"), ("kitaww!", "きたww！"), ("new", "new"), ("aww", "aww"),
             // 読めない略語の最後の c + は・や (vrc|ya が vr|ちゃ になっていた)。読める語 (まち) と大文字の略語の後ろ (EDちゃう) は分けない
-            ("vrcyaranai", "vrcやらない"), ("vchairu", "vcはいる"), ("pcha", "pcは"), ("machi", "まち"), ("ochaire", "おちゃいれ"), ("EDchau", "EDちゃう"),
+            ("vrcyaranai", "VRCやらない"), ("vchairu", "vcはいる"), ("pcha", "pcは"), ("machi", "まち"), ("ochaire", "おちゃいれ"), ("EDchau", "EDちゃう"),
             ("everyonenohatsugen", "everyoneのはつげん"),
             // 英語の歌詞: 行の始めの I'll の後ろ (I'll ご になっていた)、riverside, (river しで、 になっていた)
             ("I'll go to see you again tomorrow", "I'll go to see you again tomorrow"), ("by the riverside, I'm sitting", "by the riverside, I'm sitting"),
@@ -618,6 +637,34 @@ public static class LanguageLearningTests
         next.Type("google");
         // 見せるのは Enter で確定する形
         Assert.Equal("ごおgぇ", next.Showing);
+    }
+
+    // #2549
+    [Fact]
+    public static void OppositeExplicitChoice_ForgetsLearnedLanguage()
+    {
+        // F10 で英字として覚えた文を F6 で直すと、すべてかなとして覚えて、自動の判定 (きょうはGoogle) に戻せなかった
+        foreach (var (typed, automatic, first, second) in new[]
+        {
+            ("kyouhagoogle", "きょうはGoogle", VirtualKeys.F10, VirtualKeys.F6),
+            ("tao", "たお", VirtualKeys.F10, VirtualKeys.F6),
+            // F6 でかなとして覚えた語も、F10 で直したら自動の判定に戻す
+            ("google", "Google", VirtualKeys.F6, VirtualKeys.F10),
+        })
+        {
+            var memory = new LanguageMemory(null);
+            foreach (var key in new[] { first, second })
+            {
+                var k = new TypingHarness.Keyboard(languages: memory);
+                k.Type(typed);
+                k.Press(key);
+                k.Press(VirtualKeys.Return);
+            }
+            Assert.Equal(null, memory.Get(typed), typed + ": 覚えた向きと逆に直したら忘れる");
+            var next = new TypingHarness.Keyboard(languages: memory);
+            next.Type(typed);
+            Assert.Equal(automatic, next.Showing, typed + ": 自動の判定に戻る");
+        }
     }
 
     [Fact]

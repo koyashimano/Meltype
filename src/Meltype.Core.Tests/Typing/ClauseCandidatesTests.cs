@@ -200,7 +200,7 @@ public static class ClauseCandidatesTests
         {
             var keyboard = new Keyboard();
             keyboard.Type(word + " ");
-            Assert.Equal(word + " ", keyboard.Host.Document, word);
+            Assert.Equal((word == "unix" ? "Unix" : word) + " ", keyboard.Host.Document, word);
         }
     }
     [Fact]
@@ -411,6 +411,32 @@ public static class ClauseCandidatesTests
         Assert.Equal("...", literal.Host.Document);
     }
     [Fact]
+    public static void ArrowReading_IsOneClauseWithArrowCandidate()
+    {
+        // #3064: -> (読みは ー>) が ー と ＞ の 2 つの文節に分かれ、→ が候補に出なかった。日本語の文の後ろでも、かなに続けて打っても 1 つの文節にする
+        foreach (var (before, typed) in new[] { ("テスト", "->"), ("", "kore->"), ("これ", "->sore") })
+        {
+            var k = new Keyboard();
+            k.Host.Document = before;
+            k.Type(typed);
+            k.Press(VirtualKeys.Space);
+            var view = k.Host.View!;
+            var clauses = view.Clauses ?? [view.Text];
+            Assert.True(clauses.Contains("ー＞"), typed + ": " + string.Join("|", clauses));
+        }
+        var arrow = new Keyboard();
+        arrow.Host.Document = "テスト";
+        arrow.Type("->");
+        arrow.Press(VirtualKeys.Space);
+        Assert.True(arrow.Host.View!.Candidates.Contains("→"), string.Join(",", arrow.Host.View.Candidates));
+
+        // 確定した文字は、打っている間の表示 (ー＞) のまま
+        var entered = new Keyboard();
+        entered.Host.Document = "テスト";
+        entered.Type("->\n");
+        Assert.Equal("テストー＞", entered.Host.Document);
+    }
+    [Fact]
     public static void ReportedWords_AreCandidates()
     {
         var candidates = CandidateDictionary.Load(null);
@@ -420,12 +446,13 @@ public static class ClauseCandidatesTests
         // 報告 (#968): かんそうりつ の候補に 乾燥率
         Assert.True(CandidateDictionary.Load(null).Lookup("かんそうりつ").Contains("乾燥率"), "かんそうりつ → 乾燥率");
         Assert.True(CandidateDictionary.Load(null).Lookup("ぶるあか").Contains("ブルーアーカイブ"), "ぶるあか → ブルーアーカイブ (#1106)");
-        Assert.True(CandidateDictionary.Load(null).Lookup("ー＞").Contains("→"), "ー＞ → → (#1135)");
+        Assert.True(CandidateDictionary.Load(null).Lookup("ー>").Contains("→"), "ー> → → (#1135)");
         Assert.True(CandidateDictionary.Load(null).Lookup("みかんせい").Contains("蜜柑星"), "みかんせい → 蜜柑星 (#1155)");
         Assert.True(CandidateDictionary.Load(null).Lookup("ぶいすぽ").Contains("ぶいすぽっ！"), "ぶいすぽ → ぶいすぽっ！ (#1286)");
         foreach (var (reading, word) in new[]
         {
             ("いちい", "一意"), ("めけん", "目検"), // #3026・#2971
+            ("じゅう", "従"), // #3145
             ("げんのみんちょう", "源ノ明朝"), ("つくしみんちょう", "筑紫明朝"), // #2966
         })
             Assert.True(candidates.Lookup(reading).Contains(word), reading + " → " + word);
@@ -835,9 +862,40 @@ public static class ClauseCandidatesTests
         k.Key(VirtualKeys.LShift, up: true);
         Assert.Equal(2, k.Host.View!.Clauses!.Count, "残りの文節 (は) は先頭の文節に戻る: " + ClauseTexts(k));
         Assert.Equal("学生です", k.Host.View!.Clauses![1]);
+        // 区切りを動かした後の F6 は、選んでいる文節のみをひらがなにする
         k.Press(VirtualKeys.F6);
         k.Press(VirtualKeys.Return);
-        Assert.Equal("わたしはがくせいです", k.Host.Document);
+        Assert.Equal("わたしは学生です", k.Host.Document);
+    }
+
+    [Fact]
+    public static void ShorterCandidates_FunctionKeyAfterShrinkChangesOnlyTheClause()
+    {
+        // 短い候補で縮めた文節も、Shift+← で区切りを動かした後と同じく、F7 は選んでいる文節のみをカタカナにする
+        var k = ShorterKeyboard();
+        k.Type("watasihagakuseidesu ");
+        k.Press(VirtualKeys.Space);
+        DownUntilFirst(k, "私");
+        k.Press(VirtualKeys.F7);
+        Assert.Equal("ワタシ|は|学生です", ClauseTexts(k));
+
+        // → で次の文節に移った後も同じ
+        var moved = ShorterKeyboard();
+        moved.Type("watasihagakuseidesu ");
+        moved.Press(VirtualKeys.Space);
+        DownUntilFirst(moved, "私");
+        moved.Press(VirtualKeys.Right);
+        moved.Press(VirtualKeys.F7);
+        Assert.Equal("私|ハ|学生です", ClauseTexts(moved));
+
+        // 読み全体の候補に戻したら、区切りを動かしていないので入力全体を変える
+        var whole = ShorterKeyboard();
+        whole.Type("watasihagakuseidesu ");
+        whole.Press(VirtualKeys.Space);
+        DownUntilFirst(whole, "私");
+        DownUntilFirst(whole, "私は");
+        whole.Press(VirtualKeys.F7);
+        Assert.Equal("ワタシハガクセイデス", whole.Showing);
     }
 
     [Fact]
@@ -1072,12 +1130,13 @@ public static class ClauseCandidatesTests
         Assert.Equal(2, w.Host.View.SelectedClause);
     }
 
-    // kyouhabotto・bottowokaku・kyouhapendekaku の、区切りの案の日本語の区間を文節に分ける変換エンジン
+    // kyouhabotto・bottowokaku・kyouhabottowokaku・kyouhapendekaku の、区切りの案の日本語の区間を文節に分ける変換エンジン
     private static SplitConverter BottoConverter() => new(new()
     {
         ["きょうはぼっと"] = [new("きょうは", "今日は"), new("ぼっと", "ぼっと")],
         ["ぼっとをかく"] = [new("ぼっとを", "ぼっとを"), new("かく", "書く")],
         ["とをかく"] = [new("とを", "とを"), new("かく", "書く")],
+        ["きょうはぼっとをかく"] = [new("きょうは", "今日は"), new("ぼっとを", "ぼっとを"), new("かく", "書く")],
         ["きょうはぺんでかく"] = [new("きょうは", "今日は"), new("ぺん", "ペン"), new("でかく", "でかく")],
     });
 
@@ -1108,17 +1167,35 @@ public static class ClauseCandidatesTests
         Assert.Equal("＂今日はbotと＂botと", p.Host.Document);
     }
 
+    [Fact]
+    public static void ProperNounCaseFollowsTheChosenAlternative()
+    {
+        // 固有名詞の表記は隣が英語か日本語かで変わる (googlebotと・Googleぼっと) ので、案を選び直したら表記もその案のものになる
+        var k = new Keyboard();
+        k.Type("googlebotto ");
+        var seen = new List<string>();
+        for (var i = 0; i < 12; i++)
+        {
+            seen.Add(string.Concat(k.Host.View!.Clauses ?? [k.Host.View.Text]));
+            k.Press(VirtualKeys.Down);
+        }
+        Assert.True(seen.Contains("Googleぼっと") && seen.Contains("googlebotと"), string.Join(" ", seen));
+        Assert.True(!seen.Contains("googleぼっと") && !seen.Contains("Googlebotと"), string.Join(" ", seen));
+    }
+
     // #1737
     [Fact]
     public static void ShiftEnterSplitsTheAlternativesClause()
     {
-        // Shift + Enter で途中まで確定するときも、Enter と同じく選んでいる案の文節に分ける: 残りの英字は英字のまま残す
+        // Shift + Enter で途中まで確定するときも、Enter と同じく選んでいる案の文節に分ける: 残りは打った英字で残し、判定し直す
+        // (かなで残すと bot も ぼっと になる)
         var k = new Keyboard(converter: BottoConverter()) { PartialCommit = true };
-        k.Type("kyouhabotto ");
+        k.Type("kyouhabottowokaku ");
+        Assert.Equal("今日は|botとを|書く", string.Join("|", k.Host.View!.Clauses!));
         ShiftEnter(k);
         Assert.Equal("今日は", k.Host.Document);
         k.Type("\n");
-        Assert.Equal("今日はbotと", k.Host.Document);
+        Assert.Equal("今日はbotとをかく", k.Host.Document);
 
         // 残す案の文節 (pen) の後ろに文節があっても、打ったとおりの順に残す
         var p = new Keyboard(converter: BottoConverter()) { PartialCommit = true };
