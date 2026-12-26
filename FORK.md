@@ -51,5 +51,5 @@ Core の変更ですが、Mac のみで有効になります (`MeltypeRuntime.Op
 
 ### 本家の Mac 版の不具合の回避
 
-- **Mac で Mozc につながらず、漢字に変換できない不具合の回避**: 以前の本家の Mac 版の `mozc_server` は、Mozc の `ipc/unix_ipc.cc` がソケットのアドレスの長さを 1 バイト短く計算するため、末尾の 1 文字がない名前のソケットで待ち受けていました。また、`mozc_server` がロックしているキーのファイル (`.session.ipc`) を、.NET の `FileStream` では読めません。Core はこの 2 つを回避してつなぎます (`src/Meltype.Core/Conversion/Engines/MozcServer.cs`)。ソケットの名前は本家が `native/mozc/mozc.patch` で直したので、この回避は外す予定です。
+- **Mac で Mozc につながらず、漢字に変換できない不具合の回避**: 以前の本家の Mac 版の `mozc_server` は、Mozc の `ipc/unix_ipc.cc` がソケットのアドレスの長さを 1 バイト短く計算するため、末尾の 1 文字がない名前のソケットで待ち受けていました。Core は、完全な名前のソケットがなければ、この名前のソケットにつなぎます (`src/Meltype.Core/Conversion/Engines/MozcServer.cs`)。ソケットの名前は本家が `native/mozc/mozc.patch` で直したので、この回避は外す予定です。
 - **Mac で Meltype が終了したのに、インストールが「Input method is still running」で止まる不具合の回避**: macOS 27.2.1 では、インストーラーが入力ソースを ABC にしてから Meltype を終了させると、プロセスが終了した後も `NSRunningApplication` の `isTerminated` が 10 秒以上 false のまま残ることがあります。インストーラーはこの値で終了を待っていたので、期限に間に合わずに失敗していました。プロセスがもうないことで終了を判定します (`mac/Sources/InstallSupport/InputMethodLifecycle.swift`)。

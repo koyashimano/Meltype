@@ -345,13 +345,7 @@ internal sealed partial class MozcServer(string serverPath, string profileDirect
         IPCPathInfo info;
         try
         {
-            // mozc_server は、キーのファイルを書き込みのロックを持ったまま開いている (base/process_mutex.cc)。
-            // Windows は Mozc の読み方 (ipc/ipc_path_manager.cc) と同じく、書き込み・削除を共有して読む。
-            // Windows 以外は、FileStream にパスを渡して開くと .NET が読み取りでも flock(LOCK_SH) を取る。macOS では flock が
-            // mozc_server の fcntl のロック (F_WRLCK) とぶつかって開けないので、ロックを取らずに開く (Linux では別のロックなのでどちらでも読める)
-            using var file = OperatingSystem.IsWindows()
-                ? new FileStream(KeyFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
-                : OpenWithoutLock(KeyFile);
+            using var file = OpenKeyFile();
             info = IPCPathInfo.Parser.ParseFrom(file);
         }
         catch (Exception ex) when (Config.DataFile.IsFileError(ex) || ex is InvalidProtocolBufferException)
@@ -382,18 +376,6 @@ internal sealed partial class MozcServer(string serverPath, string profileDirect
         _server = info;
         return true;
     }
-
-    // FileStream は SafeFileHandle を渡して作ると flock を取らない。
-    // フラグは O_RDONLY (0) に O_CLOEXEC を付けた値。O_CLOEXEC の値は OS ごとに違う (macOS は 0x1000000、Linux は 0x80000)
-    private static FileStream OpenWithoutLock(string path)
-    {
-        var fd = open(path, OperatingSystem.IsMacOS() ? 0x1000000 : 0x80000);
-        if (fd < 0) throw new IOException();
-        return new FileStream(new SafeFileHandle(fd, ownsHandle: true), FileAccess.Read);
-    }
-
-    [LibraryImport("libc", StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int open(string path, int flags);
 
     /// <summary>
     /// Mozc に、候補の英数字・記号を全角・半角に書き換えさせない (辞書の表記のまま出させる)。字形は Meltype が決める (設定「記号の形」)。
@@ -452,6 +434,28 @@ internal sealed partial class MozcServer(string serverPath, string profileDirect
         }
         Diagnostics.Log.Warn($"Mozc がデータ ({data}) に入れ替わりませんでした (読めないデータか、ほかのセッションが残っている)。Meltype の語の辞書の語は、Mozc の変換に出ません。");
     }
+
+    /// <summary>
+    /// キーのファイルを読むために開く。mozc_server は、このファイルを書き込みのロックを持ったまま開いている (base/process_mutex.cc)。
+    /// Windows では、Mozc の読み方 (ipc/ipc_path_manager.cc) と同じく、書き込み・削除を共有して開く。
+    /// macOS では、パスから作る FileStream は FileShare によらず flock で共有ロックを取り、mozc_server の fcntl のロックと競合して必ず失敗する
+    /// (Linux の flock と fcntl は競合しない) ので、ロックを取らない open で開く (#3563)。
+    /// </summary>
+    private FileStream OpenKeyFile()
+    {
+        if (!OperatingSystem.IsMacOS()) return new FileStream(KeyFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var handle = MacOpen(KeyFile, MacOpenReadOnlyCloseOnExec);
+        if (!handle.IsInvalid) return new FileStream(handle, FileAccess.Read);
+        handle.Dispose();
+        throw new IOException($"{KeyFile} を開けません (errno {Marshal.GetLastPInvokeError()})");
+    }
+
+    // macOS の fcntl.h の O_RDONLY | O_CLOEXEC (Linux の O_CLOEXEC とは値が違う)
+    private const int MacOpenReadOnlyCloseOnExec = 0x01000000;
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial SafeFileHandle MacOpen(string path, int flags);
 
     // 動いているプロセスの実行ファイル (シンボリックリンクを解決したもの)。終わっている・読めなければ null
     private static string? ServerPath(uint processId)

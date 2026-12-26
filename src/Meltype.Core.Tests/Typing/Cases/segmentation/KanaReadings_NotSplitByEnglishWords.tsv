@@ -47,3 +47,10 @@ haime	はいめ
 # 単独の time・ime は英字のまま
 time	time
 ime	IME
+# moguru が も + guru になっていた (#3394)
+moguru	もぐる
+mogutte	もぐって
+uminimoguru	うみにもぐる
+# 英単語の guru は英字のまま
+guru	guru
+gurudesu	guruです
