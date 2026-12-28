@@ -1,0 +1,104 @@
+# コマンドのオプションは英字のままにし、箇条書きの - の後ろの日本語は日本語のままにする
+# 1 文字のオプション
+-n	-n
+-e	-e
+-o	-o
+-i	-i
+ls -n	ls -n
+head -n1	head -n1
+sed -n -e	sed -n -e
+gcc -o main	gcc -o main
+-e/-o	-e/-o
+(-n)	(-n)
+10-n	10-n
+# , の前は、感動詞とオプションの列挙を区別できないので英字にする
+-n,-e	-n、-e
+# ? ! ~ ... の前は感動詞
+-e?majide	-え？まじで
+-o!	-お！
+-n?dousita	-ん？どうした
+-e~	-え～
+-e...	-え...
+-n.txt	-n.txt
+# ん で始まる口語 (んじゃ・んで) は箇条書きの頭ではまれなので、-n の後ろに日本語が続くと読む
+-nwotukeru	-nをつける
+-nnoopushon	-nのおぷしょん
+-nde	-nで
+-nttekaku	-nってかく
+-nsettei	-nせってい
+-nkakunin	-nかくにん
+# n の後ろの大文字は英単語の頭
+-nGoogle	-nGoogle
+-nGitHubwotukau	-nGitHubをつかう
+# 英単語でなければ略称の続き
+-nMowo	-nMoを
+# 日本語の打ちかけ (を)
+-nw	-nw
+# nn は ん を明示した打ち方
+-nn	-ん
+-nnto	-んと
+# n の後ろが母音か y なら な行・にゃ行
+-ne	-ね
+-nya	-にゃ
+-nannde	-なんで
+# n で始まる英単語・固有名詞に日本語が続く
+-nvidiawotukau	-NVIDIAをつかう
+-nginxkarahenkou	-Nginxからへんこう
+-ntthigasinihonn	-NTTひがしにほん
+-nttwo	-NTTを
+-nsw	-NSW
+# n の後ろがローマ字として読めない
+-npm	-npm
+-ntfs	-ntfs
+# 1 文字の後ろに名前や記号の決まりが続く
+-n8n	-n8n
+-e2e	-e2e
+-e_foo	-e_foo
+# 箇条書きの日本語
+-ta	-た
+-hai	-はい
+-ehon	-えほん
+-iwakan	-いわかん
+-ewotukeru	-えをつける
+# 1 文字の後ろの - は長音
+-e-to	-えーと
+-o-i	-おーい
+# かなの後ろの - は長音
+kono-n	このーん
+# - でつないだ長いオプション
+--no-verify	--no-verify
+--no-ff	--no-ff
+--no-edit	--no-edit
+--no-commit	--no-commit
+--no-cache	--no-cache
+--no-rebase	--no-rebase
+--no-install-recommends	--no-install-recommends
+--no-gpg-sign	--no-gpg-sign
+--no-verifywotukeru	--no-verifyをつける
+--no-editwotukeru	--no-editをつける
+--no-rebasewotukau	--no-rebaseをつかう
+--no-verifydema-jisuru	--no-verifyでまーじする
+--no-verifywotukausa-ba-	--no-verifyをつかうさーばー
+# 打っている途中
+--no-gpg-	--no-gpg-
+# -- の後ろの日本語の長音。英単語と同じ綴りの部分 (so・hi・sore) だけでは英語にしない
+--sorede	--それで
+--ko-hi-	--こーひー
+--ko-hi	--こーひ
+--sa-ba-	--さーばー
+--no-to	--のーと
+--so-da	--そーだ
+--a-sore	--あーそれ
+--so-desu	--そーです
+--me-nsu	--めーんす
+# 長音の日本語の後ろに英単語が続く
+--me-ruwogithubnitouroku	--めーるをGitHubにとうろく
+--so-iebagithubga	--そーいえばGitHubが
+--no-tonihtmlwokaku	--のーとにhtmlをかく
+--a-mouclaudeha	--あーもうClaudeは
+--to-kunhtml	--とーくんhtml
+--no-topc	--のーとpc
+# z と記号で打つ記号は、- の後ろでも 1 つの記号のまま
+-z/	-・
+-z.	-…
+10-z.	10-…

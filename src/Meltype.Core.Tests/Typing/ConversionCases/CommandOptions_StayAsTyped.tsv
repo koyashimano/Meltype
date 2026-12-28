@@ -1,0 +1,47 @@
+# コマンドのオプションは打ったままにする
+-n	-n
+ls -n	ls -n
+head -n1	head -n1
+sed -n -e	sed -n -e
+gcc -o main	gcc -o main
+git commit --no-verify	git commit --no-verify
+git merge --no-ff	git merge --no-ff
+# オプションの後ろに続けた日本語
+-nwotukeru	-nをつける
+-nnoopushon	-nのオプション
+-ndehyouji	-nで表示
+-nsettei	-n設定
+-nkakunin	-n確認
+-nGitHubwotukau	-nGitHubを使う
+# n で始まる固有名詞
+-nvidiawotukau	-NVIDIAを使う
+-nvidianokabuka	-NVIDIAの株価
+-nginxnosettei	-Nginxの設定
+-nginxkarahenkou	-Nginxから変更
+-ntthigasinihonn	-NTT東日本
+-nttha	-NTTは
+-nttwo	-NTTを
+--no-verifywotukeru	--no-verifyをつける
+--no-editwotukeru	--no-editをつける
+--no-rebasewotukau	--no-rebaseを使う
+--no-verifydema-jisuru	--no-verifyでマージする
+--no-verifywotukausa-ba-	--no-verifyを使うサーバー
+# 箇条書きの - の後ろの日本語
+-nn	-ん
+-hai	-はい
+-ehon	-絵本
+-iwakan	-違和感
+-ewotukeru	-絵をつける
+-e-to	-えーと
+--sorede	--それで
+--ko-hi-	--コーヒー
+--sa-ba-	--サーバー
+-e?majide	-え？マジで
+-o!	-お！
+-n?dousita	-ん？どうした
+--me-ruwogithubnitouroku	--メールをGitHubに登録
+--so-iebagithubga	--そーいえばGitHubが
+--no-tonihtmlwokaku	--ノートにhtmlを書く
+--a-mouclaudeha	--あーもうClaudeは
+--to-kunhtml	--トークンhtml
+--no-topc	--ノートpc
