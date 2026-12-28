@@ -242,9 +242,14 @@ public static class ClauseResizeTests
         using var mozc = new MozcConverter(fake);
         var k = new Keyboard(converter: mozc);
         k.Type("kyounokendesita ");
-        Assert.Equal("今日のkenでした", k.Host.View!.Candidates[1]);
-        k.Press(VirtualKeys.Down);
-        // 区切りを動かすと、文全体の文節を選んだ案の文節に分ける (縮めた先頭の文節の後ろに新しい文節ができ、ken の文節はそのまま)
+        // 案で違うのは ken の部分のみなので、文全体ではなくその部分のみが案の文節になる
+        k.Press(VirtualKeys.Right);
+        Assert.Equal(1, k.Host.View!.SelectedClause);
+        for (var i = 0; i < 10 && k.Host.View!.Clauses![1] != "ken"; i++) k.Type(" ");
+        // 案の文節からほかの文節を選ぶと、選んだ案の文節に分ける。そのあと ken の文節を選び直す
+        k.Press(VirtualKeys.Left);
+        Assert.Equal("今日の|ken|でした", string.Join("|", k.Host.View.Clauses!));
+        // 区切りを動かしても、ken の文節はそのまま残る
         ShiftArrow(k, VirtualKeys.Left);
         Assert.Equal("今日|の|ken|でした", string.Join("|", k.Host.View.Clauses!));
         k.Press(VirtualKeys.Right);
