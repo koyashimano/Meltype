@@ -190,25 +190,33 @@ public static class CommittedClausesTests
         // Mac はライブ変換の答えを LiveDeadline まで待つ。F6 を押したときにも待つと、見えていなかった 言って が待つ間に届き、
         // F6 の前に見えていた文字として残して いって を覚えていた
         var history = new ConversionHistory(null);
-        var (state, env) = Composing("itte", liveConversion: true, new ItteIfWaitedConverter(), new CompositionServices { History = history }, lateResults: true);
+        using var release = new ManualResetEventSlim();
+        var converter = new BackgroundCallbackConverter((reading, _) =>
+        {
+            release.Wait(10000);
+            return [new(reading, reading == "いって" ? "言って" : reading)];
+        });
+        var (state, env) = Composing("itte", liveConversion: true, converter, new CompositionServices { History = history }, lateResults: true);
         Assert.Equal("いって", LiveConversion.CurrentDisplay(Scene(state).Input.Text, env, final: false), "待たなければ答えがなく、かなで見える");
-        Press(state, env with { LiveDeadline = Conversion.Engines.Deadline.Unbounded }, VirtualKeys.F6);
+        // 期限がないので、待つと release まで返らない
+        var pressed = Task.Run(() => Press(state, env with { LiveDeadline = CancellationToken.None }, VirtualKeys.F6)).Wait(5000);
+        release.Set();
+        Assert.True(pressed, "F6 は答えを待たない");
         Press(state, env, VirtualKeys.Return, '\r');
         Assert.Null(history.Get("いって"));
     }
 
-    /// <summary>待ったときのみ答える変換エンジン (待つ間に答えが届く代わり)。キャッシュには何もない。</summary>
-    private sealed class ItteIfWaitedConverter : Conversion.Engines.IKanjiConverter
-    {
-        public IReadOnlyList<Conversion.Engines.ConversionClause>? Convert(Conversion.Engines.ConversionRequest request) =>
-            !request.Deadline.Passed && request.Hiragana == "いって" ? [new("いって", "言って")] : null;
-
-        public IReadOnlyList<Conversion.Engines.ConversionClause>? Cached(Conversion.Engines.ConversionRequest request) => null;
-    }
-
     private sealed class LateItteConverter : TestConverter
     {
-        public bool Answered { get; set; }
+        public bool Answered
+        {
+            get;
+            set
+            {
+                field = value;
+                Generation++;
+            }
+        }
 
         public override string? Convert(string hiragana, string? before) => Answered && hiragana == "いって" ? "言って" : null;
     }

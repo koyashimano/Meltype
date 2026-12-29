@@ -121,7 +121,7 @@ internal static class CandidateChoice
         // ClauseCandidates.DistinctShown と同じく、入力欄に見える文字が同じ候補は追加しない
         string Shown(string part, string text) => NotationRules.Write(ComposedText.Converted(part, text), env.Settings.Punctuation);
         var shown = candidates.Select(c => Shown(reading, c)).ToHashSet(StringComparer.Ordinal);
-        foreach (var (text, length) in shorter(reading, env.Deadline))
+        foreach (var (text, length) in shorter(reading, env.WaitsForAnswers))
         {
             if (length <= 0 || length >= reading.Length) continue;
             var part = reading[..length];

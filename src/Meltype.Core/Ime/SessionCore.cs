@@ -304,9 +304,9 @@ internal sealed class SessionCore(ImeSessionState state, ImeEnv env, string? bef
             After = state.Field?.After,
             LateResults = lateResults,
             ShowTypingCandidates = state.Field?.ShowTypingCandidates == true,
-            Deadline = lateResults ? Deadline.Expired : Deadline.Unbounded,
-            Time = env.Parts.Time,
-            LiveDeadline = env.Parts.Services.LiveConversionWaitMs > 0 ? Deadline.After(env.Parts.Time, TimeSpan.FromMilliseconds(env.Parts.Services.LiveConversionWaitMs)) : Deadline.Expired,
+            WaitsForAnswers = !lateResults,
+            LiveDeadline = env.Parts.Services.LiveConversionWaitMs is > 0 and var wait
+                ? new CancellationTokenSource(TimeSpan.FromMilliseconds(wait), env.Parts.Time).Token : new CancellationToken(canceled: true),
             Shown = state.ShownView,
             Context = () => CompositionContext.ContextOf(state.Composition, composition),
         };

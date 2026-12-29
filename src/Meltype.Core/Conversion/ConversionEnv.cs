@@ -25,19 +25,17 @@ internal record ConversionEnv(CompositionDetector Detector, ConversionService Co
     /// <summary>変換した文を書き換える規則。null なら書き換えない。</summary>
     public IRewriter? Rewriter => Settings.KeigoMode ? KeigoRewriter.Instance : null;
 
-    /// <summary>変換エンジンの答えを待ってよい時刻。</summary>
-    public Engines.Deadline Deadline { get; init; } = Engines.Deadline.Unbounded;
-
-    /// <summary>変換エンジンの答えを待つ時間を測る時計 (<see cref="Deadline"/> を作る)。</summary>
-    public TimeProvider Time { get; init; } = TimeProvider.System;
+    /// <summary>変換エンジンの答えを待つか (待つ上限は変換エンジンが決める)。待たないなら、答えていない読みはかなのまま。</summary>
+    public bool WaitsForAnswers { get; init; } = true;
 
     /// <summary>
-    /// 答えを後から受け取れるフロントで、ライブ変換が答えを待ってよい時刻 (Composition の CompositionServices.LiveConversionWaitMs、<see cref="ConversionService.Live"/> の deadline)。<see cref="Engines.Deadline.Expired"/> なら待たない。
+    /// 答えを後から受け取れるフロントで、ライブ変換が答えを待つ期限 (Composition の CompositionServices.LiveConversionWaitMs が過ぎると取り消し済みになる。<see cref="ConversionService.Live"/> の late)。
+    /// 最初から取り消し済みなら待たない。期限が過ぎても変換エンジンへの依頼は取り消さず、答えは後から受け取る。
     /// 出来事ごとに 1 つなので、1 回の入力で区間をいくつ変換しても、待つ時間の合計は上限を超えない。
     /// </summary>
-    public Engines.Deadline LiveDeadline { get; init; } = Engines.Deadline.Expired;
+    public CancellationToken LiveDeadline { get; init; } = new(canceled: true);
 
-    /// <summary>打っている間に見せる答えの問い合わせ (<see cref="ConversionService.Live"/>)。null なら <see cref="Deadline"/> まで待って変換する。</summary>
+    /// <summary>打っている間に見せる答えの問い合わせ (<see cref="ConversionService.Live"/>)。null なら <see cref="WaitsForAnswers"/> に従う。</summary>
     public ConversionService.LiveQuery? LiveQuery { get; init; }
 
     /// <summary>

@@ -735,8 +735,8 @@ public static class ClauseCandidatesTests
     }
 
     // わたしは|がくせいです の文節で、先頭の文節の候補の後ろに、読みの短い候補 (私・渡し・輪) を出す変換エンジン
-    private static Keyboard ShorterKeyboard(Dictionary<string, ConversionClause[]>? answers = null) => new(
-        converter: new SplitConverter(answers ?? new()
+    private static Keyboard ShorterKeyboard(SplitConverter? converter = null) => new(
+        converter: converter ?? new SplitConverter(new()
         {
             ["わたしはがくせいです"] = [new("わたしは", "私は"), new("がくせいです", "学生です")],
         }),
@@ -910,12 +910,14 @@ public static class ClauseCandidatesTests
     {
         // 縮めている間に、縮めた区切りと同じ区切りの答えが届いても、読み全体の候補に戻れる
         var answers = new Dictionary<string, ConversionClause[]> { ["わたしはがくせいです"] = [new("わたしは", "私は"), new("がくせいです", "学生です")] };
-        var k = ShorterKeyboard(answers);
+        var converter = new SplitConverter(answers);
+        var k = ShorterKeyboard(converter);
         k.Type("watasihagakuseidesu ");
         k.Press(VirtualKeys.Space);
         DownUntilFirst(k, "私");
         Assert.Equal("私|は|学生です", ClauseTexts(k));
         answers["わたしはがくせいです"] = [new("わたし", "私"), new("は", "は"), new("がくせいです", "学聖です")];
+        converter.AnswersChanged();
         k.RefreshConversion();
         DownUntilFirst(k, "私は");
         Assert.Equal("私は|学生です", ClauseTexts(k));
@@ -925,10 +927,11 @@ public static class ClauseCandidatesTests
     public static void ShorterCandidates_FilledAfterRefreshWhenFirstAskTimedOut()
     {
         // 一覧を開いたときは変換エンジンの答えが間に合わず (空)、あとで届いて反映したら、全体の候補も短い候補も出る
-        // (変換エンジンの一覧は変換の答えと一緒に何度も頼まれるので、偽物は届いたかどうか (arrived) で答えを変える)
+        // (偽物は、届いたかどうか (arrived) で答えを変える)
         var arrived = false;
+        var converter = new SplitConverter(new() { ["わたしはがくせいです"] = [new("わたしは", "私は"), new("がくせいです", "学生です")] });
         var k = new Keyboard(
-            converter: new SplitConverter(new() { ["わたしはがくせいです"] = [new("わたしは", "私は"), new("がくせいです", "学生です")] }),
+            converter: converter,
             moreCandidates: r => r == "わたしは" && arrived ? ["私は", "渡しは"] : [],
             shorterCandidates: r => r == "わたしは" && arrived ? [("私", 3), ("渡し", 3), ("輪", 1)] : [])
         { CandidatesOnSecondSpace = true };
@@ -937,6 +940,7 @@ public static class ClauseCandidatesTests
         Assert.True(!k.Host.View!.Candidates.Contains("渡しは"), "まだ届いていない: " + string.Join(",", k.Host.View.Candidates));
         // 選び直した文節があるので、届いた答えを反映する
         arrived = true;
+        converter.AnswersChanged();
         k.RefreshConversion();
         var list = k.Host.View!.Candidates.ToList();
         Assert.True(list.Contains("渡しは") && list.Contains("私"), "届いた候補が出る: " + string.Join(",", list));
@@ -1263,28 +1267,31 @@ public static class ClauseCandidatesTests
         Assert.True(k.Host.View!.Candidates.Contains("負け"), string.Join(" ", k.Host.View.Candidates));
     }
 
-    /// <summary>Zenzai を使える変換エンジンの代わり。Zenzai にも頼む依頼と頼まない依頼 (<see cref="ConversionRequest.Zenzai"/>) の読みを記録する。</summary>
-    private sealed class RecordingStandaloneConverter : IKanjiConverter
+    /// <summary>Zenzai を使える変換エンジンの代わり。文の変換 (Zenzai にも頼む) と辞書を引く変換 (<see cref="IKanjiConverter.LookupAsync"/>) の読みを記録する。</summary>
+    private sealed class RecordingStandaloneConverter : SyncConverter
     {
         private readonly FakeConverter _inner = new();
         public List<string> WithZenzai { get; } = [];
         public List<string> WithoutZenzai { get; } = [];
 
-        public IReadOnlyList<ConversionClause>? Convert(ConversionRequest request)
+        public override IReadOnlyList<ConversionClause>? Convert(string hiragana, string? before)
         {
-            (request.Zenzai != ZenzaiUse.MozcOnly ? WithZenzai : WithoutZenzai).Add(request.Hiragana);
-            return _inner.Convert(request);
+            lock (WithZenzai) WithZenzai.Add(hiragana);
+            return ((IKanjiConverter)_inner).Convert(hiragana, before);
         }
 
-        // 控えを見るだけの問い合わせは、頼んだ読みに数えない
-        public IReadOnlyList<ConversionClause>? Cached(ConversionRequest request) => _inner.Cached(request);
+        public override IReadOnlyList<ConversionClause>? Lookup(string hiragana, string? before)
+        {
+            lock (WithoutZenzai) WithoutZenzai.Add(hiragana);
+            return ((IKanjiConverter)_inner).Convert(hiragana, before);
+        }
     }
 
     // #1737
     [Fact]
     public static void OtherAlternativesDoNotAskZenzai()
     {
-        // Zenzai は最後に頼まれた 1 件だけを裏で処理するので、2 番目以降の区切りの案 (きょうはぼっと) は Zenzai に頼まない。
+        // 2 番目以降の区切りの案 (きょうはぼっと) は、辞書を引く変換で作り、Zenzai に頼まない (案ごとに推論を待たない)。
         // いちばん良い案 (今日は|bot|と) の日本語は、今までどおり Zenzai に頼む
         var converter = new RecordingStandaloneConverter();
         var k = new Keyboard(converter: converter);

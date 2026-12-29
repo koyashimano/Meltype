@@ -16,10 +16,10 @@ namespace Meltype.Composition;
 internal sealed record CompositionServices : ConversionSources
 {
     /// <summary>
-    /// 読みの先頭の一部のみを変換した候補 (わたしは → 私・渡し・輪) と、その読みの文字数 (読み, 答えを待ってよい時刻)。読みの長い順 (なければ null)。
+    /// 読みの先頭の一部のみを変換した候補 (わたしは → 私・渡し・輪) と、その読みの文字数 (読み, 答えを待つか)。読みの長い順 (なければ null)。
     /// 文節の候補の一覧で全体の候補の後ろに出し、選ぶと文節をその長さに縮めて、残りの読みを次の文節にする (macOS 標準の日本語入力と同じ)。
     /// </summary>
-    public Func<string, Deadline, IReadOnlyList<(string Text, int Length)>>? ShorterCandidates { get; init; }
+    public Func<string, bool, IReadOnlyList<(string Text, int Length)>>? ShorterCandidates { get; init; }
 
     /// <summary>候補の日本語の意味 (ウィクショナリー)。null なら英訳だけ。</summary>
     public MeaningDictionary? Meanings { get; init; }
@@ -38,7 +38,7 @@ internal sealed record CompositionServices : ConversionSources
     public Func<bool> CandidatesOnSecondSpace { get; init; } = () => false;
 
     /// <summary>
-    /// ライブ変換で、変換エンジンの答えを 1 回の入力で待つ上限 (ms)。Space などで待つ時間 (InputBudgetMs) 以下にする。
+    /// ライブ変換で、変換エンジンの答えを 1 回の入力で待つ上限 (ms)。Space などで待つ時間 (<see cref="HybridConverter.DefaultBudget"/>) 以下にする。
     /// 0 (デフォルト) なら待たず、答えの届いていない読みはかなで出して、答えが届いたら差し替える。待つと、打つたびに かな → 漢字 と切り替わってちらつかない (Mac 版)。
     /// </summary>
     public int LiveConversionWaitMs { get; init; }
