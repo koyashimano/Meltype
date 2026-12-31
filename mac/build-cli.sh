@@ -28,9 +28,8 @@ Options:
   -h, --help    Show this help.
 
 Before building:
-  --build, --install, and --all (the default) need the Mozc conversion helper.
-  Put it in native/mozc/bin/mac/ by following "ビルドする" in mac/README.md.
-  --test alone does not need the helper. --setup does not prepare the helper.
+  --build, --install, and --all (the default) need meltype.dic (set MELTYPE_DIC or place it
+  at native/dictionary/meltype.dic). --setup does not prepare meltype.dic.
 
 Examples:
   mac/build-cli.sh --setup --all
@@ -71,17 +70,6 @@ if [[ $all -eq 1 ]]; then
     install=1
 fi
 
-# テストや SDK のセットアップを始める前に、ビルドに必要な mozc_server を確かめる (#1918)。
-# mozc.patch・MOZC_COMMIT は build-mozc.sh が隣に置く写しで、今のものと違えば別の Mozc からビルドしたもの (build.sh と同じ確認)
-if [[ $build_only -eq 1 || $install -eq 1 ]]; then
-    mozc="$root/native/mozc/bin/mac"
-    if [[ ! -x "$mozc/mozc_server" ]] ||
-        ! cmp -s "$root/native/mozc/mozc.patch" "$mozc/mozc.patch" || ! cmp -s "$root/native/mozc/MOZC_COMMIT" "$mozc/MOZC_COMMIT"; then
-        echo 'Mozc (mozc_server) が無いか、今の mozc.patch・MOZC_COMMIT からビルドしたものではありません。mac/README.md の「ビルドする」に従って native/mozc/bin/mac/ に置いてください。' >&2
-        exit 1
-    fi
-fi
-
 if [[ $setup -eq 1 ]]; then
     if [[ "$(uname)" != "Darwin" ]]; then
         echo "--setup for this script only supports macOS." >&2
@@ -109,7 +97,8 @@ ensure_dotnet_path
 if [[ $test_core -eq 1 ]]; then
     need dotnet
     # dotnet test は、カレントディレクトリから探す global.json でテストの実行方法 (Microsoft.Testing.Platform) を決める
-    (cd "$root" && dotnet test --project src/Meltype.Core.Tests)
+    # テストは辞書を MELTYPE_DIC で探す。build.sh と同じ場所の辞書を、テストのときのみ渡す (入れ替えた Meltype に引き継がせない)
+    (cd "$root" && MELTYPE_DIC="${MELTYPE_DIC:-$root/native/dictionary/meltype.dic}" dotnet test --project src/Meltype.Core.Tests)
     need swift
     swift test --package-path "$here"
 fi

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Meltype Contributors
 
 using Meltype.Conversion.Engines;
+using Meltype.Engines;
 
 namespace Meltype.Conversion;
 
@@ -19,19 +20,19 @@ internal enum ConversionUse
 }
 
 /// <summary>
-/// Composition と変換エンジンの間に置く変換サービス。変換エンジンに頼んだ答え (Task) を読みごとに控える。
-/// 本命の文は <see cref="IKanjiConverter.ConvertAsync"/>、ほかの用途は <see cref="IKanjiConverter.LookupAsync"/> に頼む。
-/// 控えは変換エンジンの <see cref="IKanjiConverter.Generation"/> が同じ間だけ使う。
+/// Composition と変換エンジンの間に置く変換サービス。Meltype.Core で変換エンジンを持つのはこれだけ。変換エンジンに頼んだ答え (Task) を読みごとに控える。
+/// 本命の文は <see cref="IConversionEngine.ConvertAsync"/>、ほかの用途は <see cref="IConversionEngine.LookupAsync"/> に頼む。
+/// 控えは変換エンジンの <see cref="IConversionEngine.Generation"/> が同じ間だけ使う。
 /// </summary>
 internal sealed class ConversionService : IDisposable
 {
-    private readonly IKanjiConverter _converter;
+    private readonly IConversionEngine _converter;
     private readonly TimeProvider _time;
     private readonly Answers _sentences;
     private readonly Answers _lookups;
 
     /// <param name="time"><see cref="ShorterCandidates"/> の答えを待つ時間を測る時計。</param>
-    public ConversionService(IKanjiConverter converter, TimeProvider? time = null)
+    public ConversionService(IConversionEngine converter, TimeProvider? time = null)
     {
         _converter = converter;
         _time = time ?? TimeProvider.System;
@@ -60,22 +61,31 @@ internal sealed class ConversionService : IDisposable
     private const int ShorterPerLength = 3;
     private const int MaxShorter = 30;
 
+    /// <summary>読み kana が今の世代の本命の変換の控えにすでに届いているか (ライブ変換の AnsweredHead で未到着の読みの組み立てを省く)。</summary>
+    public bool HasCachedSentence(string kana, string? before) => _sentences.Peek(Request(kana, before)) is not null;
+
+    /// <summary>
+    /// 1 回の表示更新の区間を開く。複数の日本語区間 (英単語を挟む文) や予測・確定表示の参照を 1 つのラウンドにまとめ、
+    /// 区間どうしが互いの進行中 Zenzai 推論を取り消し合うのを防ぐ。閉じるときに、このラウンドで頼まれなかった古い進行中要求だけを取り消す。
+    /// </summary>
+    public LivePassScope BeginLivePass() => _sentences.BeginPass();
+
     /// <summary>
     /// 読みの先頭の一部のみを変換した候補 (わたしは → 私・渡し・輪) と、その読みの文字数。読みの長い順 (Composition の CompositionServices.ShorterCandidates)。
     /// 先頭の一部ごとに変換し、1 つの文節になった読み (語として読めるもの) の候補を並べる。2 つ以上の文節に分かれた読みは、文節を縮める候補にならないので出さない。
-    /// 短い語の候補は辞書で決まり、推論を何回も待たせないように、Zenzai を使わない <see cref="IKanjiConverter.LookupAsync"/> に頼む。
-    /// wait なら答えを待つ。読みの長さごとに待つと、変換エンジンが遅いときに Space が長く止まるので、待つ時間は全部の読みを合わせて <see cref="HybridConverter.DefaultBudget"/> まで。間に合わなければ、その読みを頼んだところで止める。答えは控えに入り、次に一覧を作るときに続きの読みを頼む。
+    /// 短い語の候補は辞書で決まり、推論を何回も待たせないように、Zenzai を使わない <see cref="IConversionEngine.LookupAsync"/> に頼む。
+    /// wait なら答えを待つ。読みの長さごとに待つと、変換エンジンが遅いときに Space が長く止まるので、待つ時間は全部の読みを合わせて <see cref="EngineConverter.DefaultBudget"/> まで。間に合わなければ、その読みを頼んだところで止める。答えは控えに入り、次に一覧を作るときに続きの読みを頼む。
     /// </summary>
     public IReadOnlyList<(string Text, int Length)> ShorterCandidates(string reading, bool wait)
     {
-        using var budget = new CancellationTokenSource(HybridConverter.DefaultBudget, _time);
+        using var budget = new CancellationTokenSource(EngineConverter.DefaultBudget, _time);
         var late = wait ? budget.Token : NoWait;
         var list = new List<(string Text, int Length)>();
         for (var length = reading.Length - 1; length >= 1 && list.Count < MaxShorter; length--)
         {
             if (char.IsHighSurrogate(reading[length - 1])) continue;
             var answer = For(ConversionUse.Standalone).Get(Request(reading[..length], null), late);
-            // 残りの長さを一度に頼むと、Mozc の列の後ろの要求が上限を超えて起動中と扱われ、控えが無効になって再描画が終わらない。答えが届くたびに 1 つずつ頼む
+            // 答えが遅い変換エンジンに、残りの長さを一度に頼んで要求をためない。答えが届くたびに 1 つずつ頼む
             if (answer is null && late.IsCancellationRequested) break;
             if (answer is not [{ Candidates: { } candidates }]) continue;
             list.AddRange(candidates.Take(ShorterPerLength).Select(c => (c, length)));
@@ -86,9 +96,7 @@ internal sealed class ConversionService : IDisposable
     /// <summary>
     /// 答えを後から受け取れるフロントで、打っている間に見せる答えの問い合わせ。late が取り消されるまで答えを待つ (省略すると待たない)。間に合わなければ後から受け取る。
     /// cachedOnly なら変換エンジンには頼まず、控えにある答えだけを見る。reading の問い合わせに答えがあったかは <see cref="LiveQuery.Outcome"/>。
-    /// 前の回に頼んで、今の回で頼まなかった文の変換を取り消す (打ち進めた読みの推論を続けない)。待たなければ、問い合わせを作るたびに新しい回にする。
-    /// 待つなら、同じ late の問い合わせ (1 回の入力の、英字を挟んだ区間) を 1 つの回にする。区間ごとに回を進めると、後ろの区間が前の区間の変換を取り消し、
-    /// 答えが届くたびの再描画が前の区間を頼み直して、終わらないことがある。
+    /// <see cref="BeginLivePass"/> の外で呼んだときは、この問い合わせだけでラウンドを進める。待つなら、同じ late の問い合わせ (1 回の入力の、英字を挟んだ区間) を 1 つのラウンドにする。
     /// </summary>
     public LiveQuery Live(string reading, bool cachedOnly, CancellationToken? late = null)
     {
@@ -96,6 +104,20 @@ internal sealed class ConversionService : IDisposable
         if (!cachedOnly) _sentences.StartRound(wait);
         return new(this, reading, cachedOnly, wait);
     }
+
+    internal readonly struct LivePassScope(Action end) : IDisposable
+    {
+        public void Dispose() => end();
+    }
+
+    /// <summary>漢字かな交じりの文の読み (再変換)。控えない。変換エンジンの応答を待つ。</summary>
+    public string? Reading(string text) => _converter.Reading(text);
+
+    /// <summary>
+    /// 変換エンジンのユーザー辞書を入れ替える。入れ替えると変換エンジンの <see cref="IConversionEngine.Generation"/> が変わり、前の答えの控えは使わない。
+    /// 変換エンジンの応答を待つので、入力スレッドでは呼ばない。
+    /// </summary>
+    public void SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => _converter.SetUserDictionary(words);
 
     public void Dispose()
     {
@@ -130,6 +152,7 @@ internal sealed class ConversionService : IDisposable
         private readonly HashSet<Entry> _pending = [];
         // 問い合わせ (Live) の回数。要求を最後に頼んだ回を Entry に覚え、前の回の要求を取り消す
         private long _round;
+        private int _passDepth;
         // 今の回の問い合わせの late (Live)
         private CancellationToken _roundLate = NoWait;
 
@@ -142,14 +165,38 @@ internal sealed class ConversionService : IDisposable
             public long Round { get; set; } = round;
         }
 
-        /// <summary>late の問い合わせを始める。待たない問い合わせと、今の回と違う late の問い合わせは、新しい回にする。</summary>
+        public LivePassScope BeginPass()
+        {
+            lock (_gate)
+            {
+                if (_passDepth++ == 0) _round++;
+            }
+            return new LivePassScope(EndPass);
+        }
+
+        private void EndPass()
+        {
+            lock (_gate)
+            {
+                if (--_passDepth != 0) return;
+                if (cancelsStale) CancelStaleLocked();
+            }
+        }
+
+        /// <summary>late の問い合わせを始める。<see cref="BeginPass"/> の外では、待たない問い合わせと、今の回と違う late の問い合わせを、新しい回にする。</summary>
         public void StartRound(CancellationToken late)
         {
             lock (_gate)
             {
-                if (late == NoWait || late != _roundLate) _round++;
+                if (_passDepth == 0 && (late == NoWait || late != _roundLate)) _round++;
                 _roundLate = late;
             }
+        }
+
+        private void CancelStaleLocked()
+        {
+            foreach (var stale in _pending)
+                if (stale.Round < _round) stale.Cancel.Cancel();
         }
 
         /// <summary>request の答え。控えに無ければ頼んで、late が取り消されるまで待つ。間に合わなくても依頼は取り消さず、答えたら知らせる。</summary>
@@ -224,10 +271,9 @@ internal sealed class ConversionService : IDisposable
                     if (!entry.Answer.IsCompleted) _pending.Add(entry);
                     _ = entry.Answer.ContinueWith(answered => Answered(request, entry, answered), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
                 }
-                // 待つ回は、新しく頼むときに取り消す。控えにある前の区間を読んだときに取り消すと、同じ回でこれから頼む後ろの区間の、答えていない変換を最初からやり直す
-                if (cancelsStale && (started || _roundLate == NoWait))
-                    foreach (var stale in _pending)
-                        if (stale.Round < _round) stale.Cancel.Cancel();
+                // 待つ回は、BeginPass の中でも、新しく頼むときに取り消す。EndPass まで残すと、待っている間も前の打鍵の推論が続き、答えが遅れる。
+                // 控えにある前の区間を読んだときに取り消すと、同じ回でこれから頼む後ろの区間の、答えていない変換を最初からやり直すので、頼むときのみにする
+                if (cancelsStale && (_roundLate == NoWait ? _passDepth == 0 : started)) CancelStaleLocked();
             }
             return entry;
         }

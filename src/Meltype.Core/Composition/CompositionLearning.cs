@@ -4,7 +4,6 @@
 using System.Text.RegularExpressions;
 using Meltype.Detection;
 using Meltype.Conversion;
-using Meltype.Conversion.Engines;
 using Meltype.Learning;
 using Meltype.Libraries.Chars;
 using Meltype.Libraries.Lexicon;
@@ -17,7 +16,7 @@ namespace Meltype.Composition;
 /// 学習しない候補は <see cref="Learnable"/> の 1 か所で決める。
 /// </summary>
 /// <param name="recordText">覚えた語をログに出すか (設定「ログに入力した文字を残す」)。</param>
-internal sealed partial class CompositionLearning(CompositionServices services, bool recordText, ProperNouns? properNouns = null)
+internal sealed partial class CompositionLearning(CompositionServices services, bool recordText, ProperNouns? properNouns = null, Func<string, int?>? surfaceCost = null)
 {
     /// <summary>計算の言葉 (かける・わる …) の文節の読み。前後に数字が付いていてもよい (変換エンジンが 3かける を 1 つの文節にする)。</summary>
     [GeneratedRegex("^[0-9０-９]*(?:かける|わる|たす|ひく|ぷらす|まいなす|いこーる)[0-9０-９]*$")]
@@ -32,12 +31,12 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
         MathOperator().IsMatch(clause.Reading) && clause.Text.IndexOfAny(['×', '÷', '+', '＋', '-', '－', '=', '＝']) >= 0;
 
     /// <summary>確定した文節を学習する (次に同じ読みを変換したとき最初の候補にする)。</summary>
-    public void Learn(IReadOnlyList<ChosenClause> clauses)
+    public void Learn(IReadOnlyList<ChosenClause> clauses, string precedingText = "", string followingText = "")
     {
         LearnLanguages(clauses);
         LearnProperNounCase(clauses);
         LearnTranslationsAndFormats(clauses);
-        LearnConversions(clauses);
+        LearnConversions(clauses, precedingText, followingText);
     }
 
     private void LearnLanguages(IReadOnlyList<ChosenClause> clauses)
@@ -83,20 +82,23 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
         }
     }
 
-    private void LearnConversions(IReadOnlyList<ChosenClause> clauses)
+    private void LearnConversions(IReadOnlyList<ChosenClause> clauses, string precedingText, string followingText)
     {
         if (services.History is not { } history) return;
         var input = string.Concat(clauses.Select(c => c.Reading));
-        foreach (var clause in clauses.Where(c => !c.IsEnglish && c.Changed && ConversionHistory.IsLearnableReading(c.Reading)))
+        var before = new System.Text.StringBuilder(precedingText);
+        for (var i = 0; i < clauses.Count; i++)
         {
-            // 打ったままの英字を選んだのは、上で英語として覚えた。打ったままが読みと同じ (数字の 1) なら英語の学習は効かないので、
-            // ここで覚える (覚えた 1 → ① から 1 に選び直しても、次にまた ① になる: issue #3005)。
-            if (clause.Text == clause.Raw && clause.Raw != clause.Reading) continue;
-            if (ConversionHistory.IsPartOfWord(clause.Reading, input)) continue;
-            // 英訳は上で英訳の記録に入れた (ここで覚えると次から 1 番目に出てしまう)。
-            if (clause.Translations.Contains(clause.Text)) continue;
-            if (!Learnable(clause)) continue;
-            history.Remember(clause.Reading, clause.Text);
+            var clause = clauses[i];
+            if (!clause.IsEnglish && ConversionHistory.IsLearnableReading(clause.Reading)
+                && !(clause.Text == clause.Raw && clause.Raw != clause.Reading)
+                && !ConversionHistory.IsPartOfWord(clause.Reading, input)
+                && !clause.Translations.Contains(clause.Text) && Learnable(clause))
+            {
+                var after = string.Concat(clauses.Skip(i + 1).Select(c => c.Text)) + followingText;
+                history.Remember(clause.Reading, clause.Text, before.ToString(), clause.Changed, after, surfaceCost);
+            }
+            before.Append(clause.Text);
         }
     }
 
@@ -106,10 +108,10 @@ internal sealed partial class CompositionLearning(CompositionServices services, 
         if (ConversionHistory.IsLearnableReading(reading)) services.History?.Remember(reading, kana);
     }
 
-    /// <summary>その読みで覚えた変換を忘れる。読みのまま (ひらがな) を覚えていれば残す。</summary>
+    /// <summary>その読みで覚えた変換を忘れる。読みのまま (ひらがな) を覚えていれば残す。文脈ごとに覚えた変換は、別の文脈で使うので残す。</summary>
     public void ForgetConversion(string reading)
     {
-        if (services.History is { } history && history.Get(reading) != reading) history.Forget(reading);
+        if (services.History is { } history && history.Get(reading) is { } learned && learned != reading) history.Forget(reading, learned);
     }
 
     /// <summary>
@@ -167,9 +169,9 @@ internal abstract record LearningEffect
     public abstract void Apply(CompositionLearning learning);
 
     /// <summary>確定した文節 (<see cref="CompositionLearning.Learn"/>)。</summary>
-    public sealed record Clauses(IReadOnlyList<ChosenClause> Chosen) : LearningEffect
+    public sealed record Clauses(IReadOnlyList<ChosenClause> Chosen, string PrecedingText = "", string FollowingText = "") : LearningEffect
     {
-        public override void Apply(CompositionLearning learning) => learning.Learn(Chosen);
+        public override void Apply(CompositionLearning learning) => learning.Learn(Chosen, PrecedingText, FollowingText);
     }
 
     /// <summary>入力全体をかなの形にして確定した読み (<see cref="CompositionLearning.LearnKana"/>)。</summary>

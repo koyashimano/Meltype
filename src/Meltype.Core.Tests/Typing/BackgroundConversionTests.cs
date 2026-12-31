@@ -4,6 +4,7 @@
 using Meltype.Composition;
 using Meltype.Config;
 using Meltype.Conversion;
+using Meltype.Engines;
 using Meltype.Conversion.Engines;
 using Meltype.Input;
 using Meltype.Ime;
@@ -23,7 +24,7 @@ public static class BackgroundConversionTests
             return [new ConversionClause(reading, reading == "にほんご" ? "日本語" : reading + "!")];
         });
 
-    private static TestSession Session(IKanjiConverter converter) =>
+    private static TestSession Session(IConversionEngine converter) =>
         new(() => new Settings { LiveConversion = true }, converter, lateResults: true);
 
     [Fact]
@@ -124,7 +125,7 @@ public static class BackgroundConversionTests
     }
 
     /// <summary>release まで答えず、取り消されたら答えない変換エンジン。頼まれた読みと取り消された読みを記録する。</summary>
-    private sealed class Cancellable(Task release) : IKanjiConverter
+    private sealed class Cancellable(Task release) : IConversionEngine
     {
         public System.Collections.Concurrent.ConcurrentQueue<string> Asked { get; } = [];
 
@@ -138,6 +139,10 @@ public static class BackgroundConversionTests
             await release.WaitAsync(cancel);
             return [new ConversionClause(hiragana, hiragana + "!")];
         }
+
+        public string? Reading(string text) => null;
+
+        public bool SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => false;
     }
 
     [Fact]
@@ -300,7 +305,7 @@ public static class BackgroundConversionTests
     /// 起動中の Mozc のように、<see cref="Start"/> まで答えず (null を返す)、起動したら <see cref="Changed"/> で知らせる変換エンジン。
     /// 答えないまま Space で候補を開くのは、変換エンジンが null を返したときだけ (答えを待つ時間は変換エンジンが決める)。
     /// </summary>
-    private sealed class Starting : IKanjiConverter
+    private sealed class Starting : IConversionEngine
     {
         private volatile bool _started;
 
@@ -319,6 +324,10 @@ public static class BackgroundConversionTests
 
         public Task<IReadOnlyList<ConversionClause>?> LookupAsync(string hiragana, string? before, CancellationToken cancel) =>
             Task.FromResult<IReadOnlyList<ConversionClause>?>(null);
+
+        public string? Reading(string text) => null;
+
+        public bool SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => false;
 
         private static IReadOnlyList<ConversionClause> Answer(string reading) => reading switch
         {
@@ -381,7 +390,7 @@ public static class BackgroundConversionTests
     }
 
     /// <summary>変換エンジンの候補の一覧 (辞書だけの変換) に 候補1・候補2 が入る入力欄。</summary>
-    private static TestSession SessionWithEngineList(IKanjiConverter converter) =>
+    private static TestSession SessionWithEngineList(IConversionEngine converter) =>
         new(() => new Settings { LiveConversion = true }, new MoreCandidatesConverter(converter, _ => ["候補1", "候補2"]), lateResults: true);
 
     [Fact]
@@ -449,13 +458,17 @@ public static class BackgroundConversionTests
 
     private sealed class ChangingAnswer : TestConverter
     {
+        private int _generation;
+
+        public override int Generation => _generation;
+
         public IReadOnlyList<ConversionClause> Clauses
         {
             get;
             set
             {
                 field = value;
-                Generation++;
+                _generation++;
             }
         } = [];
 
@@ -512,13 +525,13 @@ public static class BackgroundConversionTests
     {
         foreach (var startWithRight in new[] { false, true })
         {
-            var converter = new ChangingAnswer { Clauses = [new("たんいを", "単位を"), new("とる", "取る")] };
+            var converter = new ChangingAnswer { Clauses = [new("さめを", "サメを"), new("とる", "取る")] };
             var session = Session(converter);
-            SessionFacadeTests.Type(session, "tanniwotoru");
+            SessionFacadeTests.Type(session, "samewotoru");
             if (!startWithRight) session.HandleKey(VirtualKeys.Space, null, false, false, false, false);
             var view = session.HandleKey(startWithRight ? VirtualKeys.Right : VirtualKeys.Left, null, false, false, false, false).View;
             Assert.Equal(0, view?.SelectedClause, "先頭の文節を選ぶ");
-            converter.Clauses = [new("たん", "短"), new("いを", "意を"), new("とる", "取る")];
+            converter.Clauses = [new("さ", "差"), new("めを", "目を"), new("とる", "取る")];
             Assert.True(session.RefreshConversion() is null, "選んでいる文節がずれるので置き換えない");
         }
     }
@@ -623,8 +636,22 @@ public static class BackgroundConversionTests
         Assert.DoesNotContain("にほんご", cancelled);
     }
 
+    [Fact]
+    public static void Live_MultiSegmentEnglishMiddle_DoesNotCancelOtherSegmentsInSamePass()
+    {
+        // 英単語を挟んで日本語区間が複数ある文 (例: まあ、BingよりGoogleなのは…) でも、1 回の表示更新の中で区間どうしが互いの進行中推論を取り消さない
+        var cancelled = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var session = Session(new Unanswering(cancelled));
+        SessionFacadeTests.Type(session, "maa,bingyorigoogle");
+        cancelled.Clear();
+        SessionFacadeTests.Type(session, "nanoha");
+        Assert.DoesNotContain("まあ、", cancelled);
+        Assert.DoesNotContain("より", cancelled);
+        Assert.DoesNotContain("なのは", cancelled);
+    }
+
     /// <summary>取り消されるまで答えず、取り消された読みを cancelled に入れる変換エンジン。</summary>
-    private sealed class Unanswering(System.Collections.Concurrent.ConcurrentBag<string> cancelled) : IKanjiConverter
+    private sealed class Unanswering(System.Collections.Concurrent.ConcurrentBag<string> cancelled) : IConversionEngine
     {
         // 取り消しの時点で、取り消す側のスレッドで記録する。async メソッドで Task.Delay を取り消して待つと、続きがその場で走って
         // 記録する登録を先に破棄し、記録しないことがある
@@ -641,6 +668,10 @@ public static class BackgroundConversionTests
 
         public Task<IReadOnlyList<ConversionClause>?> LookupAsync(string hiragana, string? before, CancellationToken cancel) =>
             Task.FromResult<IReadOnlyList<ConversionClause>?>(null);
+
+        public string? Reading(string text) => null;
+
+        public bool SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => false;
     }
 
     [Fact]
@@ -652,29 +683,53 @@ public static class BackgroundConversionTests
         Assert.Equal("日本語", SessionFacadeTests.Type(session, "nihongo")[^1].View?.Text);
     }
 
+    private sealed class HoldingConverter(string held, ManualResetEventSlim hold) : IConversionEngine
+    {
+        public Task<IReadOnlyList<ConversionClause>?> ConvertAsync(string hiragana, string? before, CancellationToken cancel) =>
+            Task.Run<IReadOnlyList<ConversionClause>?>(() =>
+            {
+                if (hiragana == held) hold.Wait(cancel);
+                return hiragana switch
+                {
+                    "おちる" => null,
+                    "おそくきた" => [new("おそくきた", "遅く来た") { Candidates = ["遅く来た"] }],
+                    _ => [new(hiragana, hiragana) { Candidates = [hiragana] }],
+                };
+            }, cancel);
+
+        public bool SetUserDictionary(IReadOnlyList<(string Reading, string Word, string Pos)> words) => true;
+
+        public string? Reading(string text) => null;
+    }
+
     [Fact]
-    public static void MozcOnly_ShowsKanaUntilTheAnswer()
+    public static void AsyncEngine_ShowsKanaUntilTheAnswer()
     {
         using var hold = new ManualResetEventSlim();
-        using var mozc = FakeMozc.Holding("おそくきた", hold);
-        var hybrid = new HybridConverter(mozc);
-        var session = Session(hybrid);
+        var engine = new HoldingConverter("おそくきた", hold);
+        var session = Session(engine);
         Assert.Equal("おそくきた", SessionFacadeTests.Type(session, "osokukita")[^1].View?.Text);
         hold.Set();
         Assert.True(SpinWait.SpinUntil(() => session.RefreshConversion()?.View?.Text == "遅く来た", 5000), "届いたら表示が更新される");
     }
 
     [Fact]
-    public static void ShorterCandidates_AreSingleClausePrefixesFromMozc()
+    public static void ShorterCandidates_AreSingleClausePrefixes()
     {
-        // 読みの先頭の一部ごとに Mozc で変換し、1 つの文節になったものを読みの長い順に並べる (Mac 版の候補の一覧で、下に行くほど文節を短くする)
-        using var mozc = new MozcConverter(new FakeMozc(FakeMozc.Answer));
-        using var service = new ConversionService(new HybridConverter(mozc));
+        // 読みの先頭の一部ごとに変換し、1 つの文節になったものを読みの長い順に並べる (Mac 版の候補の一覧で、下に行くほど文節を短くする)
+        using var service = new ConversionService(new TypingHarness.SplitConverter(new()
+        {
+            ["たんいを"] = [new("たんいを", "単位を") { Candidates = ["単位を", "単位お"] }],
+            ["たんい"] = [new("たんい", "単位") { Candidates = ["単位", "単衣", "タンイ", "たんい"] }],
+            ["たん"] = [new("たん", "短") { Candidates = ["短"] }],
+            ["きしゃがきた"] = [new("きしゃが", "記者が") { Candidates = ["記者が"] }, new("きた", "来た") { Candidates = ["来た"] }],
+            ["きしゃが"] = [new("きしゃが", "記者が") { Candidates = ["記者が"] }],
+        }));
         var shorter = service.ShorterCandidates("たんいをとる", wait: true);
-        Assert.Equal("たんいをと:5 たんいを:4 単位:3 たん:2 た:1", string.Join(" ", shorter.Select(c => $"{c.Text}:{c.Length}")));
-        // きしゃがきた は 2 つの文節に分かれる (偽の Mozc の答え) ので、文節を縮める候補にしない
+        Assert.Equal("単位を:4 単位お:4 単位:3 単衣:3 タンイ:3 短:2", string.Join(" ", shorter.Select(c => $"{c.Text}:{c.Length}")));
+        // きしゃがきた は 2 つの文節に分かれるので、文節を縮める候補にしない
         var split = service.ShorterCandidates("きしゃがきたよ", wait: true);
-        Assert.True(!split.Any(c => c.Length == 6), string.Join(" ", split));
+        Assert.Equal("記者が:4", string.Join(" ", split.Select(c => $"{c.Text}:{c.Length}")));
     }
 
     [Fact]
@@ -693,7 +748,7 @@ public static class BackgroundConversionTests
         var waiting = Task.Run(() => service.ShorterCandidates("わたしは", wait: true));
         // 頼まれた後なので、待つ期限はもうできている
         Assert.True(asked.Wait(5000), "変換エンジンに頼む");
-        time.Advance(HybridConverter.DefaultBudget);
+        time.Advance(EngineConverter.DefaultBudget);
         var returned = waiting.Wait(5000);
         release.Set();
         Assert.True(returned, "上限を 1 回過ぎたら、残りの長さは待たない");
@@ -707,8 +762,8 @@ public static class BackgroundConversionTests
     {
         // 変換エンジンの応答を待っている間に再描画しても、届いている答えが読めないとかなに戻って、表示が 漢字 → かな と揺れる
         using var hold = new ManualResetEventSlim();
-        using var mozc = FakeMozc.Holding("おそい", hold);
-        using var service = new ConversionService(mozc);
+        var engine = new HoldingConverter("おそい", hold);
+        using var service = new ConversionService(engine);
         Assert.Equal("あ", Ask(service, "あ", true)?[0].Text, "起動して答える");
 
         Assert.True(Ask(service, "おそい", false) is null, "遅い読みは待たない");
@@ -722,8 +777,8 @@ public static class BackgroundConversionTests
     public static void Service_ReportsAnswers_ButNotFailures()
     {
         using var hold = new ManualResetEventSlim();
-        using var mozc = FakeMozc.Holding("あ", hold);
-        using var service = new ConversionService(mozc);
+        var engine = new HoldingConverter("あ", hold);
+        using var service = new ConversionService(engine);
         var notified = 0;
         service.ResultReady += () => Interlocked.Increment(ref notified);
 

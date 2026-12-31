@@ -53,6 +53,7 @@ public static partial class MacTextReplacementsTests
         Assert.Equal("雪城,雪代", string.Join(",", dictionary.Lookup("ゆきしろ")), "userdict.txt の登録が先");
         Assert.Equal("Meltype", dictionary.Lookup("めるたいぷ").Single());
         Assert.Contains(new UserWord("めるたいぷ", "Meltype"), dictionary.EngineWords().Words);
+        Assert.Contains(new UserWord("めるたいぷ", "Meltype"), dictionary.Registered);
         Assert.Equal(1, dictionary.Count, "テキスト置換の単語は userdict.txt の単語に数えない");
 
         // 中身を変えても、更新時刻が同じなら DB を開かない
@@ -170,6 +171,7 @@ public static partial class MacTextReplacementsTests
             Assert.True(dictionary.Version > version, "テキスト置換の単語は変換エンジンに送り直す");
             Assert.Equal("紫乃", dictionary.Lookup("しの").Single());
             Assert.Contains(new UserWord("しの", "紫乃"), dictionary.EngineWords().Words);
+            Assert.Contains(new UserWord("しの", "紫乃"), dictionary.Registered);
             Assert.Equal("雪城", dictionary.Lookup("ゆきしろ").Single(), "userdict.txt の単語は前に読んだまま");
         }
         finally

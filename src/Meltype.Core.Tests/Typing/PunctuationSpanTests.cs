@@ -3,7 +3,7 @@
 
 using Meltype.Config;
 using Meltype.Conversion;
-using Meltype.Conversion.Engines;
+using Meltype.Engines;
 using Meltype.Input;
 using Meltype.Learning;
 
@@ -125,18 +125,18 @@ public static class PunctuationSpanTests
     [Fact]
     public static void SegmentationAlternatives_ShowWhatIsCommitted()
     {
-        // 英日の区切りの別案が文の先頭と末尾 (botto) で違うと、文全体が 1 つの文節になる。文の途中の打った 。 (娘。 の後ろ) も、確定と同じ文字を見せる
+        // 英日の区切りの別案が文の先頭と末尾 (zenninn) で違うと、文全体が 1 つの文節になる。文の途中の打った 。 (娘。 の後ろ) も、確定と同じ文字を見せる
         var k = new TypingHarness.Keyboard(converter: new MorningConverter()) { Punctuation = Period };
-        k.Type("botto,mo-ningumusume.suki.suki,botto ");
+        k.Type("zenninngaatumaru,mo-ningumusume.suki.suki,zenninngaatumaru ");
         Assert.Equal(1, k.Host.View!.Clauses!.Count, "文全体の 1 文節: " + string.Join("|", k.Host.View.Clauses));
         var shown = k.Showing;
         k.Type("\n");
         Assert.Equal(k.Host.Document, shown, "表示と確定が同じ");
         Assert.True(shown!.Contains("モーニング娘。．好き．", StringComparison.Ordinal), shown);
 
-        // 案が先頭 (tanniwotoru) のみで違うと、後ろは文節に分ける。分けた文節の打った 。 も、確定と同じ文字を見せる
+        // 案が先頭 (zenninn) のみで違うと、後ろは文節に分ける。分けた文節の打った 。 も、確定と同じ文字を見せる
         var j = new TypingHarness.Keyboard(converter: new MorningConverter()) { Punctuation = Period };
-        j.Type("tanniwotoru,mo-ningumusume.suki. ");
+        j.Type("zenninngaatumaru,mo-ningumusume.suki. ");
         Assert.True(j.Host.View!.Clauses!.Count > 1, string.Join("|", j.Host.View.Clauses));
         var split = j.Showing;
         j.Type("\n");

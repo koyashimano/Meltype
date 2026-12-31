@@ -44,7 +44,7 @@ public sealed class ImeHost
     private Keymap? _keymap;
 
     /// <summary>
-    /// Mac 版のライブ変換で、Mozc・Zenzai の答えを待つ上限 (ms)。Space などで待つ時間 (400 ms) と同じにする。
+    /// Mac 版のライブ変換で、変換エンジンの答えを待つ上限 (ms)。Space などで待つ時間 (400 ms) と同じにする。
     /// 待たないと、打つたびに かな → 漢字 と表示が切り替わってちらつく。間に合わなければ、待たないときと同じく後から差し替える。
     /// </summary>
     private const int MacLiveConversionWaitMs = 400;

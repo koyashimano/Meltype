@@ -18,7 +18,7 @@ namespace Meltype.Detection;
 /// - 知っている英単語は、英単語の書き方の大文字・小文字 (its・Its・ITS・GitHub) のときだけノードにする (iTs は its にしない)。
 /// - 1 文字の英単語 (a・i・u・r) は、前後を英字以外で区切ったときだけノードにする。
 /// - 自動判定を使わないなら、Shift を押して打った大文字で始まる語だけを英語のノードにする。
-/// - 記号・数字の決まり (ドメイン・拡張子・ユーザー名・\ + 英字・1 文字のオプション (-n)・- の入った語・数字や記号を含む固有名詞・英文の中の記号・数字の後ろの序数の綴り) は、コストで比べずにその区間を英語にする。
+/// - 記号・数字の決まり (ドメイン・拡張子・ユーザー名・\ + 英字・- の入った語・数字や記号を含む固有名詞・英文の中の記号・数字の後ろの序数の綴り) は、コストで比べずにその区間を英語にする。
 ///   ただし語の辞書の英数字とかなが混ざる読みの語 (c++にゅうもん) とは重みで比べる。
 /// - 技術用語の綴りのすぐ後ろが する の活用 (share|して・make|します) なら、その綴りを日本語の語 (しゃれ・まけ) として読まない (しゃれする・まけします は日本語でない)。ただし一段動詞の使役形 (make|させた) は日本語のまま。
 /// - 1 文字ずつを区切りの位置にする (単位の途中で区切れる: get|Element、medal|s|ha)。
@@ -46,8 +46,10 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
     private const int MinNameLength = 4;
     // 語にならないかな 1 音、日本語の中に残る読めない英字 1 文字
     internal const double UnknownKanaCost = 3;
-    // 語にならない っ・ー、x で打った小書きの母音が語の 1 音目 (だめ|ぇ)
+    // 語にならない っ・ー
     internal const double LightKanaCost = 0.5;
+    // x で打った小書きの母音 (だめ|ぇ)。0.5 では xi で終わる英単語が負ける (ここ|でた|ぃ|を が ここ|で|taxi|を より軽い)
+    private const double SmallVowelCost = 1;
     // 入力の最後の、打っている途中の語。日本語の語の頭 (おこのみや・ともだ|ch) と英単語の頭 (insta・meetin) を同じ重みで比べる: 英単語の頭だけを軽くすると、
     // 日本語を打っている途中が英単語の頭に割れる (とも|dach)。同じ重みなら日本語 (EnglishTieBreak)。
     // 英単語 + 日本語 1 音 (ins + た) より軽く、よく使う日本語の語より重い
@@ -83,14 +85,6 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
     // 語にならないかな + 短い英単語 + 語にならないかな (す|be|を・ろん|pa) に割れていた。
     // 大文字を含む語 (AI・Go) は日本語のノードと取り合わないので足さない。覚えた語にも足さない
     private const double ShortEnglishCost = 1;
-    // -- と - で区切った 2 文字の英単語のうち、- を長音と読むと日本語の単語になるもの (--no-verify の no = のー) の ShortEnglishCost。
-    // 1 のままでは のー + 切り替え + verify と no + - + verify が同じ重みになり、日本語が勝つ。
-    // 0.5 以上では --no-ff が --のーっf に、0.3 より小さいと --no-topc (ノートpc) が英語になる。
-    // 日本語の単語にならないもの (so = そー) は、1 のままで英語 (--so-verify) が勝つので軽くしない。軽くすると --そーです が --so-です になる。
-    // 既知の制限: 以下の名前は、長音の日本語 (のー|なめ) と区別できず日本語になる
-    // - 後ろが、よく使う日本語の単語 (--no-home・--no-make・--no-name) かカタカナ語 (--no-video・--no-info) としても読める
-    // - 後ろが、知っている英単語でない (--no-doc・--no-jit)
-    private const double OptionShortEnglishCost = 0.4;
     // 知らない英字 (ローマ字として読めない所: pwd) 1 文字
     private const double UnknownLetterCost = 1.5;
     // ローマ字として読める知らない語 + . + ドメイン・拡張子 (hoge.io・llama.cpp) をまとめた区間は、知っている英単語の重み + 最後の . より前の英字 1 文字ごとにこの重み
@@ -142,7 +136,7 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
     }
 
     /// <summary>コストで比べずに、その区間を英語にする記号・数字の決まり (このクラスの説明の「コストで比べない決まり」)。</summary>
-    private enum LexemeRule { None, Dotfile, UserName, Escape, ShortOption, HyphenatedWord, ProperNounWithSymbols, VersionSuffix, MathFunction, Ordinal }
+    private enum LexemeRule { None, Dotfile, UserName, Escape, HyphenatedWord, ProperNounWithSymbols, VersionSuffix, MathFunction, Ordinal }
 
     /// <summary>
     /// 1 つの位置から始まる字句。Rule が None でなければ、End (打った文字の位置) までを英語にする。
@@ -297,10 +291,10 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
             return count;
         }
 
-        // 日本語の語 previous が nn で打った ん で終わり、next (日本語でも英語でも) がすぐ後ろの母音から始まるか
-        private bool SplitsAfterDoubledN(LatticeEdge previous, LatticeEdge next) =>
+        // 日本語の語 previous が nn・xn で打った ん で終わり、next (日本語でも英語でも) がすぐ後ろの母音から始まるか
+        private bool SplitsAfterSpelledN(LatticeEdge previous, LatticeEdge next) =>
             previous is { English: false, Neutral: false, Kana: [.., 'ん'] } && previous.End == next.Start && next.Start < length &&
-            lowerText.AsSpan(0, next.Start).EndsWith("nn") && "aiueo".Contains(lowerText[next.Start]);
+            next.Start >= 2 && lowerText[next.Start - 1] == 'n' && lowerText[next.Start - 2] is 'n' or 'x' && "aiueo".Contains(lowerText[next.Start]);
 
         // position の英字が、次の文字と同じ子音を重ねたもの (tt の t = っ)
         private bool DoubledAt(int position) => position + 1 < length && char.IsAsciiLetter(text[position]) && lowerText[position + 1] == lowerText[position];
@@ -311,7 +305,7 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
             var japanese = !edge.English && !edge.Neutral;
             if (japanese) CountJapaneseLinks(from, state, edge, counts);
             else if (state.Sokuon) counts[(int)LinkFeature.DanglingSokuon]++;
-            if (SplitsAfterDoubledN(from.Edge, edge)) counts[(int)LinkFeature.DoubledNBeforeVowel]++;
+            if (SplitsAfterSpelledN(from.Edge, edge)) counts[(int)LinkFeature.SpelledNBeforeVowel]++;
 
             if (edge.English) CountEnglishLinks(from, state, edge, counts);
             else if (japanese) CountSwitchesToJapanese(from, state, edge, counts);
@@ -446,10 +440,6 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
             if (UserNameEnd(prepared, units, unit, pending, conditions.EnglishMentions) is >= 0 and var user) return (LexemeRule.UserName, RawEnd(user));
             if (!englishLevel) return (LexemeRule.None, -1);
             if (lattice.EscapeEnd(learning, text, p) is >= 0 and var escape) return (LexemeRule.Escape, escape);
-            // 1 文字の後ろまで含む決まり (-n8n・-e_foo) があれば、そちらに任せる。
-            // z と記号で 1 つの単位 (-z. = -…) は、単位の途中で区切ると続く辺がなく、入力がすべて消えるので除く
-            if (lattice.ShortOptionEnd(learning, units[unit], text, p) is >= 0 and var option &&
-                (unit + 1 == units.Count || units[unit + 1].Raw.All(char.IsAsciiLetter) && LexRule(p + 1, unit + 1).Rule == LexemeRule.None)) return (LexemeRule.ShortOption, option);
             if (lattice.HyphenatedWordEnd(prepared, learning, units, unit, pending) is >= 0 and var hyphenated) return (LexemeRule.HyphenatedWord, RawEnd(hyphenated));
             if (lattice.ProperNounWithSymbolsEnd(lowerText, p) is >= 0 and var proper) return (LexemeRule.ProperNounWithSymbols, proper);
             if (WordJudge.MathFunctionNameEnd(learning, lowerText, p) is >= 0 and var function) return (LexemeRule.MathFunction, function);
@@ -914,8 +904,7 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
             if (First && !wordOnly)
             {
                 // 1 音目は、語にならなくても読める (打っている途中の子音だけなら重み 0)
-                // x で打った小書きの母音 (だめ|xe = ぇ) は伸ばす音なので ー と同じ
-                var unknownCost = reading.Length == 0 ? 0 : reading is "ぁ" or "ぃ" or "ぅ" or "ぇ" or "ぉ" && text[start] == 'x' ? LightKanaCost : UnknownKana(reading);
+                var unknownCost = reading.Length == 0 ? 0 : reading is "ぁ" or "ぃ" or "ぅ" or "ぇ" or "ぉ" && text[start] == 'x' ? SmallVowelCost : UnknownKana(reading);
                 cost = double.IsNaN(cost) ? unknownCost : Math.Min(cost, unknownCost);
                 First = false;
             }
@@ -1044,7 +1033,7 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
         if (Words.IsWordCasing(span, lower) && Words.IsLatticeEnglishWord(learning, lower) &&
             (span.Length > 1 || Standalone(text, start, end, afterEnglish)) &&
             !Words.IsLowercaseJapaneseProperNoun(learning, span))
-            AddKnownWord(edges, learning, text, span, lower, start, end);
+            AddKnownWord(edges, learning, span, lower, start, end);
         else if (learning?.Get(lower) == false)
             // かなに直して覚えた語 (google を ごおgぇ に) は、日本語の語として読む
             edges.Add((new LatticeEdge(start, end, false, Words.Romaji.ConvertLenient(lower.ToString(), final: true), true, false), JapaneseWordCost));
@@ -1059,13 +1048,11 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
             edges.Add(UnknownWordEdge(start, end, span, lower));
     }
 
-    private void AddKnownWord(List<(LatticeEdge, double)> edges, LanguageMemory? learning, string text, ReadOnlySpan<char> span, ReadOnlySpan<char> lower, int start, int end)
+    private void AddKnownWord(List<(LatticeEdge, double)> edges, LanguageMemory? learning, ReadOnlySpan<char> span, ReadOnlySpan<char> lower, int start, int end)
     {
         var allLower = IsAllAsciiLower(span);
-        var inOption = span.Length == 2 && text.AsSpan(0, start).EndsWith("--") && end < text.Length && text[end] == '-' &&
-            JapaneseLexicon.CommonWordCost(Words.Romaji.ConvertLenient(lower.ToString(), final: true) + "ー") is not null;
         var cost = learning?.Get(lower) == true ? LearnedEnglishCost
-            : (WordJudge.IsReadableEnglish(lower) ? ReadableEnglishCost : KnownEnglishCost) + (span.Length <= 2 && allLower ? inOption ? OptionShortEnglishCost : ShortEnglishCost : 0);
+            : (WordJudge.IsReadableEnglish(lower) ? ReadableEnglishCost : KnownEnglishCost) + (span.Length <= 2 && allLower ? ShortEnglishCost : 0);
         // 日本語由来の語 (suzuki・sushi) は、ローマ字で読んだかなも日本語の語として並べる
         if (allLower && WordJudge.IsJapaneseOriginWord(span) &&
             Words.Romaji.ConvertLenient(span.ToString(), final: true) is var reading && reading.All(KanaChars.IsHiraganaOrLongMark))
@@ -1407,38 +1394,6 @@ internal sealed class ReadingLattice(WordJudge words, LinkWeights weights)
         var whole = Words.IsLatticeEnglishWord(learning, letters) || Words.Romaji.AnalyzeFragment(letters[1..], final: true) is not { IsValid: true, Partial: "" };
         return whole ? end : p + 2;
     }
-
-    /// <summary>
-    /// 打った文字の位置 p の - と、すぐ後ろの英字 1 文字のオプション (-n) の終わり。なければ -1。
-    /// a・i・u・r 以外の 1 文字には英語のノードがなく、-n・-e・-o が -ん・-え・-お になっていた。
-    /// 英字が続くとき (-ehon = -絵本) は、ん と読む英字の後ろに ん 以外で始まる読みが続くとき (-n|wotukeru) のみ: ん で始まる日本語 (んじゃ・んで) は口語にあるが、箇条書きの頭ではまれなので -n を優先する。
-    /// nn は、後ろが母音か y なら な行・にゃ行の頭 (-n|noopushon) と読み、ほか (-nn・-nnto) は ん を明示した打ち方なので除く。
-    /// 英単語から始まるとき (-nginx・-nvidia|wotukau) と、後ろが読めないとき (-npm) は、重みで比べる。
-    /// </summary>
-    private int ShortOptionEnd(LanguageMemory? learning, CompositionUnit hyphen, string text, int p)
-    {
-        // かなの後ろの長音 (Kana が ー) は除く
-        if (hyphen is not { Raw: "-", Kana: "-" } || p + 1 >= text.Length || !char.IsAsciiLetter(text[p + 1])) return -1;
-        var end = p + 2;
-        // - が続くなら長音 (-e-to = -えーと)、' が続くなら短縮形 (-i'm)、? ! ~ ... が続くなら感動詞 (-e?majide = -え？マジで) のことがある。
-        // , と、... 以外の . の前は、感動詞 (-え、) とオプションの列挙 (-n,-e) を区別できないので、英字にする
-        if (end == text.Length) return end;
-        if (!char.IsAsciiLetter(text[end])) return text[end] is '-' or '\'' or '?' or '!' or '~' || text.AsSpan(end).StartsWith("...") ? -1 : end;
-        while (end < text.Length && char.IsAsciiLetter(text[end])) end++;
-        var letters = text[(p + 1)..end];
-        var lower = letters.ToLowerInvariant();
-        if (StartsWithEnglishWord(learning, lower)) return -1;
-        // 大文字で始まる英単語の前は単語の切れ目なので、ん の読み方によらない (-n|GitHub)。英単語でなければ、-nMo|wo の Mo のような略称の続きのことがある。
-        if (char.IsAsciiLetterUpper(letters[1]))
-            return Words.Romaji.AnalyzeFragment(letters[..1], final: true).Kana == "ん" && StartsWithEnglishWord(learning, lower[1..]) ? p + 2 : -1;
-        return Words.Romaji.AnalyzeFragment(letters, final: true).Tokens is [{ Kana: "ん" }, ..] &&
-            Words.Romaji.AnalyzeFragment(letters[1..], final: true) is { IsValid: true } rest && !rest.Kana.StartsWith('ん') ? p + 2 : -1;
-    }
-
-    // 3 文字以上の英単語から始まるか (nvidia|wotukau・ntt|ha)。後ろが母音なら、ローマ字の 1 音の途中 (ntt|ekaku の te) なので数えない。
-    private bool StartsWithEnglishWord(LanguageMemory? learning, string lower) =>
-        Enumerable.Range(3, Math.Max(0, lower.Length - 2)).Any(n =>
-            (Words.IsLatticeEnglishWord(learning, lower.AsSpan(0, n)) || Words.ProperNouns.IsRare(lower.AsSpan(0, n))) && (n == lower.Length || !"aiueo".Contains(lower[n])));
 
     /// <summary>
     /// start から始まる - の入った英単語 (e-mail、co-op) の終わり。無ければ -1。

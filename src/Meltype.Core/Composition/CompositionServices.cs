@@ -38,7 +38,7 @@ internal sealed record CompositionServices : ConversionSources
     public Func<bool> CandidatesOnSecondSpace { get; init; } = () => false;
 
     /// <summary>
-    /// ライブ変換で、変換エンジンの答えを 1 回の入力で待つ上限 (ms)。Space などで待つ時間 (<see cref="HybridConverter.DefaultBudget"/>) 以下にする。
+    /// ライブ変換で、変換エンジンの答えを 1 回の入力で待つ上限 (ms)。Space などで待つ時間 (<see cref="EngineConverter.DefaultBudget"/>) 以下にする。
     /// 0 (デフォルト) なら待たず、答えの届いていない読みはかなで出して、答えが届いたら差し替える。待つと、打つたびに かな → 漢字 と切り替わってちらつかない (Mac 版)。
     /// </summary>
     public int LiveConversionWaitMs { get; init; }

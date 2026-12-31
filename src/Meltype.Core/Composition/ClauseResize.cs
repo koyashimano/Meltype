@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Meltype Contributors
 
 using Meltype.Conversion;
-using Meltype.Conversion.Engines;
 using Meltype.Libraries.Chars;
 using Meltype.Notation;
 
@@ -164,7 +163,7 @@ internal static class ClauseResize
     /// 候補の一覧は文節を選んだときに新しい読みで取り直し、打った英字は RestoreRaw が取り直す。
     /// </summary>
     /// <param name="quick">
-    /// Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。<see cref="ConversionUse.Standalone"/> で頼み、変換サービスが Mozc のみで変換する。
+    /// Zenzai を使わず、文脈なしのその読みのみで変換する (待たせたくないとき)。<see cref="ConversionUse.Standalone"/> で頼み、変換サービスが辞書のみで変換する。
     /// 打った英字は呼び出し元 (WithClauseLength) が入れる。
     /// </param>
     private static Clause Reconvert(CompositionInput input, List<Clause> clauses, Conversion conversion, CompositionEnv env, int index, string reading, bool quick = false)

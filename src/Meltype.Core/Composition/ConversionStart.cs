@@ -113,6 +113,9 @@ internal static class ConversionStart
         if (clause.Clause is not Clause.Whole whole || SelectedAlternative(whole, clause) is not { } clauses) return [clause];
         if (!whole.Alternatives.ContainsKey(clause.Text) && clauses is [var single])
             return [new ChosenClause(single, ClauseEdit.None with { Choice = clause.Text, Changed = clause.Changed }, clause.Expansions)];
+        // どちらも日本語 1 文節の読み分け (tanni の 単に/単位 など) を選び直したときは変換履歴に学習する (言語学習には入れない)
+        if (clause.Changed && clauses is [{ IsEnglish: false } reread] && whole.Alternatives.Values.FirstOrDefault() is [{ IsEnglish: false }])
+            return [new ChosenClause(reread, ClauseEdit.None with { Changed = true }, clause.Expansions)];
         return [.. clauses.Select(c => new ChosenClause(c, ClauseEdit.None, clause.Expansions))];
     }
 
@@ -134,7 +137,7 @@ internal static class ConversionStart
     internal static ReconversionSelection? ReconversionSelectionNow(CompositionEnv env)
     {
         if (env.Selection is not { Length: > 0 } text) return null;
-        var reading = Sentences.IsRomajiText(text) ? text : env.ReadingOf(text) is { } read ? NotationRules.Read(read, env.Settings.Punctuation) : null;
+        var reading = Sentences.IsRomajiText(text) ? text : env.Conversion.Reading(text) is { } read ? NotationRules.Read(read, env.Settings.Punctuation) : null;
         return reading is { Length: > 0 } ? new ReconversionSelection(text, reading) : null;
     }
 }

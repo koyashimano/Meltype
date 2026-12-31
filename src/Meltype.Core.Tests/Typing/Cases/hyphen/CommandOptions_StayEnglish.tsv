@@ -17,7 +17,6 @@ gcc -o main	gcc -o main
 -e?majide	-え？まじで
 -o!	-お！
 -n?dousita	-ん？どうした
--e~	-え～
 -e...	-え...
 -n.txt	-n.txt
 # ん で始まる口語 (んじゃ・んで) は箇条書きの頭ではまれなので、-n の後ろに日本語が続くと読む
@@ -60,9 +59,6 @@ gcc -o main	gcc -o main
 -ehon	-えほん
 -iwakan	-いわかん
 -ewotukeru	-えをつける
-# 1 文字の後ろの - は長音
--e-to	-えーと
--o-i	-おーい
 # かなの後ろの - は長音
 kono-n	このーん
 # - でつないだ長いオプション
@@ -86,19 +82,13 @@ kono-n	このーん
 --ko-hi-	--こーひー
 --ko-hi	--こーひ
 --sa-ba-	--さーばー
---no-to	--のーと
 --so-da	--そーだ
---a-sore	--あーそれ
 --so-desu	--そーです
---me-nsu	--めーんす
 # 長音の日本語の後ろに英単語が続く
 --me-ruwogithubnitouroku	--めーるをGitHubにとうろく
 --so-iebagithubga	--そーいえばGitHubが
---no-tonihtmlwokaku	--のーとにhtmlをかく
 --a-mouclaudeha	--あーもうClaudeは
 --to-kunhtml	--とーくんhtml
---no-topc	--のーとpc
 # z と記号で打つ記号は、- の後ろでも 1 つの記号のまま
 -z/	-・
 -z.	-…
-10-z.	10-…

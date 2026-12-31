@@ -42,7 +42,7 @@ internal static class Sentences
         {
             // 前の語が日本語でも「日本語の続き」とはしない (空白で区切って打った語なので、語の途中ではない)。
             // 英語の語が 2 語以上続いた後は、打つときと同じく英文の続き (this is + a)
-            var context = TextContext.None with { PrecedingEnglish = englishWords > 0 ? true : null, PrecedingEnglishSentence = englishWords >= 2 };
+            var context = TextContext.None with { PrecedingText = output.ToString() + kana, PrecedingEnglish = englishWords > 0 ? true : null, PrecedingEnglishSentence = englishWords >= 2 };
             var typedEnv = env.ForFragment() with { Context = () => context };
             var segments = TypedText.TypedOf(TextEdits.OfLetters(word), typedEnv).Segments();
             var shown = TextComposer.TypedSpans(segments, env);
@@ -91,7 +91,7 @@ internal static class Sentences
         var alternatives = utility is null && !asKana ? typed.ConversionSegmentAlternatives(MaxSegmentationAlternatives) : [segments];
         var clauses = EngineClauses.BuildClauses(text, env, alternatives[0], preferJapanese, ConversionUse.Sentence);
         if (clauses.Count == 0) return null;
-        if (alternatives.Count > 1) clauses = WithAlternativesClause([clauses, .. OtherAlternatives(text, env, alternatives, preferJapanese)], text.Options.Symbols);
+        if (alternatives.Count > 1) clauses = WithAlternativesClause(text, env, [clauses, .. OtherAlternatives(text, env, alternatives, preferJapanese)]);
         if (utility is not null) clauses = [WithUtility(text, env, clauses, utility, reading, preferJapanese)];
         return new StartedSentence.Built(clauses);
     }
@@ -120,10 +120,10 @@ internal static class Sentences
     /// 前後の、どの案でも同じ打鍵を同じ読みの文節にした部分は、いちばん良い案の文節のまま残す。案のない部分を、案を選ばずに文節ごとに選び直せるようにするため。
     /// 案によって違う部分の文がすべて同じなら、いちばん良い案の文節。
     /// </summary>
-    private static List<Clause> WithAlternativesClause(List<List<Clause>> alternatives, SymbolStyle symbols)
+    private static List<Clause> WithAlternativesClause(CompositionTextState text, ConversionEnv env, List<List<Clause>> alternatives)
     {
         var best = alternatives[0];
-        var (head, tail) = SharedEnds(alternatives, symbols);
+        var (head, tail) = SharedEnds(alternatives, text.Options.Symbols);
         var texts = new Dictionary<string, IReadOnlyList<Clause>>(StringComparer.Ordinal);
         foreach (var clauses in alternatives)
         {
@@ -132,9 +132,21 @@ internal static class Sentences
         }
         if (texts.Count < 2) return best;
         var differing = best.GetRange(head, best.Count - head - tail);
+        // どちらも日本語 1 文節の読み分け (tanni の 単に/単位 など) で、別案の読みが学習済みなら先頭にする
+        var choices = texts.Keys.ToList();
+        if (differing is [{ IsEnglish: false } first] && env.LearnedConversion(first.Reading, text) != first.First)
+        {
+            var learned = choices.FindIndex(1, k => texts[k] is [{ IsEnglish: false } alt] && env.LearnedConversion(alt.Reading, text) == alt.First);
+            if (learned > 0)
+            {
+                var chosen = choices[learned];
+                choices.RemoveAt(learned);
+                choices.Insert(0, chosen);
+            }
+        }
         // 読みは打ったとおりのかな (英語の文節は打った英字のローマ字の読み)。打鍵が分からない文節があれば、打鍵の一部のみを Raw にしない
         var keys = differing.Select(TypedKeys).ToList();
-        var choice = new Clause.Whole(string.Concat(differing.Select(c => c.IsEnglish ? c.Kana ?? c.Reading : c.Reading)), [.. texts.Keys], texts) { Raw = keys.Contains(null) ? null : string.Concat(keys) };
+        var choice = new Clause.Whole(string.Concat(differing.Select(c => c.IsEnglish ? c.Kana ?? c.Reading : c.Reading)), choices, texts) { Raw = keys.Contains(null) ? null : string.Concat(keys) };
         choice = choice with { Built = WithSingleClauseCandidates(choice, choice.Built, c => c.Built) };
         return [.. best.Take(head), choice, .. best.TakeLast(tail)];
     }
@@ -250,8 +262,12 @@ internal static class Sentences
     {
         Clause clause = new Clause.Japanese(reading, ClauseCandidates.JapaneseCandidates(env, reading, string.Concat(clauses.Select(c => c.First)), null, ConversionUse.Sentence)) { Raw = TypedText.Of(text, env).Raw };
         // 文の中の文節と同じく、文脈の手がかりか、前に選び直した語を最初の候補にする (ConvertWithEngine)
-        var surrounding = EngineClauses.CueBefore(env) + EngineClauses.EnglishInComposition(text, env) + (env.Context().FollowingText ?? "");
-        if ((env.Sources.ContextRules?.Choose(reading, surrounding, clause.First) ?? env.LearnedConversion(reading, text)) is { } preferred)
+        var before = EngineClauses.CueBefore(env) + EngineClauses.EnglishInComposition(text, env);
+        var following = env.Context().FollowingText ?? "";
+        var surrounding = before + following;
+        if ((env.Sources.ContextRules?.Choose(reading, surrounding, clause.First)
+            ?? env.ContextualLearnedConversion(reading, before, clause.First, following)
+            ?? env.LearnedConversion(reading, text)) is { } preferred)
             clause = ClauseCandidates.Prefer(clause, preferred);
         return ClauseCandidates.WithTypedCandidates(text, env, EngineClauses.KeepTypedSymbols(text, clause, reading));
     }

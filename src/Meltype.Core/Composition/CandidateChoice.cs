@@ -105,7 +105,7 @@ internal static class CandidateChoice
             chosen = chosen with { Expansions = conversion.Expansions };
         }
         List<string> candidates = [.. Expanded(env, chosen)];
-        // 短い候補は読みの長さごとに Mozc の答えを待つので、打つたびに作る入力中の候補 (変換エンジンに頼まない) では追加しない (addShorter: false)
+        // 短い候補は読みの長さごとに変換エンジンの答えを待つので、打つたびに作る入力中の候補 (変換エンジンに頼まない) では追加しない (addShorter: false)
         var lengths = addShorter ? AddShorter(env, chosen.Clause, candidates) : ImmutableDictionary<string, int>.Empty;
         return conversion with { Expansions = conversion.Expansions.SetItem(chosen.Clause, new ClauseExpansion(candidates, lengths)) };
     }
