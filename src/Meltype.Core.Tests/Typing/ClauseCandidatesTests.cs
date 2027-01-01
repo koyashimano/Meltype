@@ -708,6 +708,27 @@ public static class ClauseCandidatesTests
         Assert.True(candidates.IndexOf("がめ") >= 0 && candidates.IndexOf("がめ") < candidates.IndexOf("ゲーム"), string.Join(" ", candidates));
     }
     [Fact]
+    public static void KatakanaWord_EnglishSpellingIsBehindTheJapaneseCandidates()
+    {
+        var k = new Keyboard { SeparateKeyRoles = true };
+        k.Type("depuroi ");
+        var candidates = k.Host.View!.Candidates.ToList();
+        Assert.NotEqual("deploy", candidates[0]);
+        Assert.True(candidates.IndexOf("デプロイ") >= 0 && candidates.IndexOf("ﾃﾞﾌﾟﾛｲ") < candidates.IndexOf("deploy"), string.Join(" ", candidates));
+    }
+    [Fact]
+    public static void KatakanaWord_ChoosingEnglishSpellingDoesNotMakeTheRomajiEnglish()
+    {
+        // deploy を選んでも、打ったローマ字 (depuroi) を英単語として覚えない (覚えると次から でぷろい と打てない)
+        var languages = new LanguageMemory(null);
+        var k = new Keyboard(languages: languages);
+        k.Type("depuroi ");
+        for (var i = k.Host.View!.Candidates.ToList().IndexOf("deploy"); i > 0; i--) k.Press(VirtualKeys.Space);
+        k.Type("\n");
+        Assert.Equal("deploy", k.Host.Output.Single());
+        Assert.DoesNotContain(languages.Entries(), e => e.ToString()!.Contains("depuroi", StringComparison.Ordinal));
+    }
+    [Fact]
     public static void EnglishWord_ChoosingKatakanaSpellingDoesNotMakeItJapanese()
     {
         // カタカナ表記を選んで確定しても、その英単語を日本語として覚えない (覚えると次から export が えxぽrt になる)
@@ -1268,6 +1289,34 @@ public static class ClauseCandidatesTests
         Assert.Null(history.Get("ぼっと"));
     }
 
+    [Fact]
+    public static void AtokDownKeepsTheAlternativesClause()
+    {
+        // 設定「ATOK の変換キー」の ↓ で途中まで確定しても、残りの案の文節はそのまま変換中で、案を選び直せる
+        var k = new Keyboard(converter: BottoConverter());
+        k.Settings.AtokConversionKeys = true;
+        k.Type("kyouhabotto ");
+        Assert.Equal("今日は|botと", string.Join("|", k.Host.View!.Clauses!));
+        k.Press(VirtualKeys.Down);
+        Assert.Equal("今日は", k.Host.Document);
+        Assert.True(k.Host.View is { Converting: true }, "残りは変換中のまま");
+        Assert.Equal("botと", string.Concat(k.Host.View!.Clauses ?? [k.Host.View.Text]));
+        for (var i = 0; i < 10 && string.Concat(k.Host.View!.Clauses ?? [k.Host.View.Text]) != "ぼっと"; i++) k.Press(VirtualKeys.Space);
+        k.Type("\n");
+        Assert.Equal("今日はぼっと", k.Host.Document);
+
+        // Esc で変換前に戻すと、残りを打った英字から判定し直す
+        var j = new Keyboard(converter: BottoConverter());
+        j.Settings.AtokConversionKeys = true;
+        j.Type("kyouhabotto ");
+        j.Press(VirtualKeys.Down);
+        j.Press(VirtualKeys.Escape);
+        Assert.True(j.Host.View is { Converting: false }, "変換前に戻る");
+        j.Press(VirtualKeys.F10);
+        j.Type("\n");
+        Assert.Equal("今日はbotto", j.Host.Document);
+    }
+
     private static void ShiftEnter(Keyboard k)
     {
         k.Host.PhysicalShift = true;
@@ -1354,5 +1403,26 @@ public static class ClauseCandidatesTests
         while (string.Concat(k.Host.View!.Clauses!) != "スシ") k.Type(" ");
         k.Type("\n");
         Assert.Equal("スシ", k.Host.Output.Single());
+    }
+
+    [Fact]
+    public static void EnglishSplit_OffersMixedCandidateOnlyWhenMixedAndComplete()
+    {
+        // 純粋な日本語読み・純粋な英語・未確定子音終わりでは不要な分割候補を出さず、混在語では出す
+        var pureJapanese = new Keyboard();
+        pureJapanese.Type("konnnichiha ");
+        Assert.DoesNotContain(pureJapanese.Host.View!.Candidates, c => c.Any(char.IsAsciiLetter) && c.Any(KanaChars.IsKana));
+
+        var pureEnglish = new Keyboard();
+        pureEnglish.Type("github ");
+        Assert.Equal("GitHub ", pureEnglish.Host.Document);
+
+        var mixed = new Keyboard();
+        mixed.Type("midika ");
+        Assert.Contains("midiか", mixed.Host.View!.Candidates);
+
+        var pending = new Keyboard();
+        pending.Type("midik ");
+        Assert.DoesNotContain("midiか", pending.Host.View!.Candidates);
     }
 }

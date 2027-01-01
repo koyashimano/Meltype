@@ -13,9 +13,10 @@ internal static class CompositionCommit
 
     /// <summary>
     /// 選んでいる文節までを確定し、残りの文節は読み (英語の文節は打った英字。案の文節があれば、残りすべてを打った英字) を
-    /// 未確定の入力として残す (残りは選び直した候補を忘れ、変換前に戻る)。確定する案の文節は、選んでいる案の文節に分ける。issue #493
+    /// 未確定の入力として残す。残りは、選び直した候補を忘れて変換前に戻る (issue #493)。
+    /// keepConverting なら、残りの文節と選び直した候補をそのままにして、変換を続ける。確定する案の文節は、選んでいる案の文節に分ける。
     /// </summary>
-    internal static void ThroughSelectedClause(CompositionState state, CompositionScene.Converting scene, CompositionEnv env)
+    internal static void ThroughSelectedClause(CompositionState state, CompositionScene.Converting scene, CompositionEnv env, bool keepConverting = false)
     {
         var conversion = scene.Conversion;
         var all = conversion.ChosenClauses;
@@ -48,21 +49,25 @@ internal static class CompositionCommit
         if (rest.Any(c => c.Clause is Clause.Whole) && rest.All(c => c.IsEnglish || c.Raw is not null))
         {
             text = string.Concat(rest.Select(c => c.IsEnglish ? c.Raw ?? c.Reading : c.Raw)).Aggregate(text, (s, c) => s.Append(c));
-            CompositionLifecycle.UpdateInput(state, input, input with { Text = text });
-            return;
         }
-        foreach (var clause in rest)
+        else
         {
-            if (clause.IsEnglish)
+            foreach (var clause in rest)
             {
-                text = (clause.Raw ?? clause.Reading).Aggregate(text, (s, c) => s.Append(c));
-            }
-            else
-            {
-                text = text.AppendReading(clause.Reading);
+                if (clause.IsEnglish)
+                {
+                    text = (clause.Raw ?? clause.Reading).Aggregate(text, (s, c) => s.Append(c));
+                }
+                else
+                {
+                    text = text.AppendReading(clause.Reading);
+                }
             }
         }
-        CompositionLifecycle.UpdateInput(state, input, input with { Text = text });
+        var remaining = CompositionLifecycle.UpdateInput(state, input, input with { Text = text }).Input;
+        // 残りの区切りは、確定した文節と一緒に見て決めたものなので、短くなった読みへの変換エンジンの答えで作り直さない (Resized)
+        if (keepConverting)
+            CompositionLifecycle.Convert(state, remaining, conversion with { Clauses = [.. conversion.Clauses.Skip(conversion.Selected + 1)], Edits = conversion.Edits with { Selected = 0, Resized = true } });
     }
 
     internal static void CommitIfAny(CompositionState state, CompositionEnv env, bool preserveText = false)

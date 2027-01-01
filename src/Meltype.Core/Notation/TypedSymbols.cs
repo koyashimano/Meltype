@@ -31,12 +31,21 @@ internal static class TypedSymbols
     /// </summary>
     public static ComposedText Apply(ComposedText text, string typed, SymbolStyle style, OpenQuotes openQuotes)
     {
-        if (!text.Spans.Any(s => s.Kind == SpanKind.Symbol)) return text;
+        var typedSpans = text.Spans;
+        var hasSymbol = false;
+        for (var i = 0; i < typedSpans.Count; i++)
+        {
+            if (typedSpans[i].Kind != SpanKind.Symbol) continue;
+            hasSymbol = true;
+            break;
+        }
+        if (!hasSymbol) return text;
         var chars = new List<(char C, SpanKind Kind)>();
         // 文字ごとの打った記号 (打った記号の文字と、その文節で選び直した文字。ほかは文字から読み替える: TypedOf)
         var typedSymbols = new List<char>();
-        foreach (var span in text.Spans)
+        for (var i = 0; i < typedSpans.Count; i++)
         {
+            var span = typedSpans[i];
             foreach (var c in span.Text)
             {
                 chars.Add((c, span.Kind));
@@ -49,22 +58,26 @@ internal static class TypedSymbols
         var marks = Marks(chars, typedSymbols);
         var closing = Closing(marks, openQuotes);
         if (typed.Length > 0) Decide(chars, marks, closing, forms, half, style, openQuotes);
-        var result = new List<ComposedText>();
+        // 1 文字ずつ区間にするので、隣り合う同じ種類の区間はその場でつなぐ (作ってからまとめ直さない)
+        var spans = new List<TextSpan>(chars.Count);
         for (var i = 0; i < chars.Count; i++)
         {
             var (c, kind) = chars[i];
-            result.Add(kind switch
+            var (spanKind, shown) = kind switch
             {
-                SpanKind.Symbol when forms[i] is { } form => ComposedText.Of(form < 0x80 ? SpanKind.English : SpanKind.Japanese, form.ToString()),
-                SpanKind.Symbol when half[i] || c == '/' && !(i > 0 && chars[i - 1] is { Kind: SpanKind.Japanese, C: >= '\u3000' }) => ComposedText.English(c.ToString()),
-                SpanKind.Symbol => ComposedText.Of(SpanKind.Japanese, SymbolForms.Japanese(c, style, closing[i]).ToString()),
+                SpanKind.Symbol when forms[i] is { } form => (form < 0x80 ? SpanKind.English : SpanKind.Japanese, form.ToString()),
+                SpanKind.Symbol when half[i] || c == '/' && !(i > 0 && chars[i - 1] is { Kind: SpanKind.Japanese, C: >= '\u3000' }) => (SpanKind.English, c.ToString()),
+                SpanKind.Symbol => (SpanKind.Japanese, SymbolForms.Japanese(c, style, closing[i]).ToString()),
                 // 半角にした記号の間の句読点 ("Go Through, ok") は、打った , . のまま。ほかの記号 (Go！) も打った半角にする
-                SpanKind.Punctuation when half[i] => ComposedText.English(c == '、' ? "," : "."),
-                SpanKind.Japanese when half[i] => ComposedText.English(((char)(c - 0xFEE0)).ToString()),
-                _ => ComposedText.Of(kind, c.ToString()),
-            });
+                SpanKind.Punctuation when half[i] => (SpanKind.English, c == '、' ? "," : "."),
+                SpanKind.Japanese when half[i] => (SpanKind.English, ((char)(c - 0xFEE0)).ToString()),
+                _ => (kind, c.ToString()),
+            };
+            if (spans.Count > 0 && spans[^1].Kind == spanKind && spanKind is SpanKind.Japanese or SpanKind.English)
+                spans[^1] = spans[^1] with { Text = spans[^1].Text + shown };
+            else spans.Add(new(spanKind, shown));
         }
-        return Merge(ComposedText.Concat(result));
+        return ComposedText.OfSpans(spans);
     }
 
     /// <summary>
@@ -303,16 +316,4 @@ internal static class TypedSymbols
     private static char Closer(char c) => AllOpeners.TryGetValue(c, out var closer) ? closer : c;
 
     private static char Opener(char c) => AllOpeners.FirstOrDefault(p => p.Value == c, new(c, c)).Key;
-
-    /// <summary>隣り合う同じ種類の区間をつなぐ。</summary>
-    private static ComposedText Merge(ComposedText text)
-    {
-        var spans = new List<TextSpan>();
-        foreach (var span in text.Spans)
-        {
-            if (spans.Count > 0 && spans[^1].Kind == span.Kind && span.Kind is SpanKind.Japanese or SpanKind.English) spans[^1] = spans[^1] with { Text = spans[^1].Text + span.Text };
-            else spans.Add(span);
-        }
-        return ComposedText.Concat(spans.Select(s => ComposedText.Of(s.Kind, s.Text)));
-    }
 }

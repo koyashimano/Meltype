@@ -55,17 +55,18 @@ public sealed class ImeHost
     internal ImeHost(IImeEnvironment environment, SessionParts parts, Func<Settings> settings, Action<ImeKey>? keyPressed = null)
     {
         _environment = environment;
-        _parts = environment.FollowsMacInputMethod
-            ? parts with
-            {
-                Services = parts.Services with
+        _parts = parts with
+        {
+            Utility = parts.Utility with { Clipboard = () => environment.ClipboardText, OtherTipVersion = () => environment.OtherTipVersion },
+            Services = environment.FollowsMacInputMethod
+                ? parts.Services with
                 {
                     CandidatesOnSecondSpace = () => true,
                     LiveConversionWaitMs = MacLiveConversionWaitMs,
                     ShorterCandidates = parts.Conversion.ShorterCandidates,
-                },
-            }
-            : parts;
+                }
+                : parts.Services,
+        };
         _settings = settings;
         _keyPressed = keyPressed;
     }
