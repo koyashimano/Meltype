@@ -132,3 +132,8 @@
 第3転回形に	CLASS NOUN	READING だい3てんかいけいに
 第3転回形の	CLASS NOUN	READING だい3てんかいけいの
 上ハモと下ハモ	CLASS NOUN	READING うえはもとしたはも
+# Zenzai が 再生性を・また内容に・敗戦後味・ちょまって にする (Mozc だけなら正しい。#3252・#3536・#3705・#1988)。待たない だけを登録すると また無い を壊しうるので、続く語まで入れる
+再生成	CLASS SURU_NOUN	READING さいせいせい
+待たないように	CLASS INTERJECTION	READING またないように
+配線ゴミ	CLASS NOUN	READING はいせんごみ
+ちょ待って	CLASS INTERJECTION	READING ちょまって
